@@ -329,7 +329,7 @@ export const TOKYO: WorldDef = {
     }
 
     // Traffic
-    const cars: { frac: number; lat: number; speed: number; dir: 1 | -1; obj: THREE.Group }[] = [];
+    const cars: { frac: number; lat: number; speed: number; cur: number; dir: 1 | -1; obj: THREE.Group }[] = [];
     const carColors = ['#e8e8e8', '#1a1a1a', '#9a1c1c', '#2b4c7e', '#c0c0c0', '#f2c230', '#2f5d3a'];
     const tailMat = new THREE.MeshStandardMaterial({ color: '#400', emissive: new THREE.Color('#ff1a1a'), emissiveIntensity: 2.5 });
     const headMat = new THREE.MeshStandardMaterial({ color: '#fff', emissive: new THREE.Color('#fff4d8'), emissiveIntensity: 3 });
@@ -372,7 +372,8 @@ export const TOKYO: WorldDef = {
       car.traverse((o) => ((o as THREE.Mesh).castShadow = true));
       group.add(car);
       // Japan drives on the left: forward-moving cars use the left lane (negative lateral)
-      cars.push({ frac: k / nCars + rnd() * 0.01, lat: dir === 1 ? -2.8 : 2.8, speed: 11 + rnd() * 5, dir, obj: car });
+      const sp = 11 + rnd() * 5;
+      cars.push({ frac: k / nCars + rnd() * 0.01, lat: dir === 1 ? -2.8 : 2.8, speed: sp, cur: sp, dir, obj: car });
     }
     const obstacles: Obstacle[] = cars.map(() => ({ pos: new THREE.Vector3(), radius: 2.3, heading: 0, speed: 0 }));
 
@@ -403,16 +404,26 @@ export const TOKYO: WorldDef = {
       roadMat,
       fogScale: 1.1,
       obstacles: () => obstacles,
-      update(dt) {
+      update(dt, _t, bike) {
         cars.forEach((c, i) => {
-          c.frac = (((c.frac + (c.dir * c.speed * dt) / track.length) % 1) + 1) % 1;
+          // Courteous traffic: slow down and queue behind the bike instead of hitting it.
+          const fwdX = Math.sin(c.obj.rotation.y);
+          const fwdZ = Math.cos(c.obj.rotation.y);
+          const dx = bike.x - c.obj.position.x;
+          const dz = bike.z - c.obj.position.z;
+          const ahead = dx * fwdX + dz * fwdZ;
+          const side = Math.abs(dx * fwdZ - dz * fwdX);
+          const blocked = ahead > 0 && ahead < 16 && side < 2.2;
+          const target = blocked ? Math.max(0, (ahead - 6) * 1.2) : c.speed;
+          c.cur += (Math.min(c.speed, target) - c.cur) * Math.min(1, dt * 3);
+          c.frac = (((c.frac + (c.dir * c.cur * dt) / track.length) % 1) + 1) % 1;
           const fr = track.frameAt(c.frac);
           c.obj.position.set(fr.p.x + fr.r.x * c.lat, fr.p.y, fr.p.z + fr.r.z * c.lat);
           const head = Math.atan2(fr.t.x, fr.t.z) + (c.dir === 1 ? 0 : Math.PI);
           c.obj.rotation.y = head;
           obstacles[i].pos.copy(c.obj.position);
           obstacles[i].heading = head;
-          obstacles[i].speed = c.speed;
+          obstacles[i].speed = c.cur;
         });
       },
     };

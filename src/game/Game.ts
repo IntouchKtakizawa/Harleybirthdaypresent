@@ -87,6 +87,7 @@ export class Game {
   private arrivedPrompt = false;
   private menuOrbit = 0;
   private reachedTon = false;
+  private lastBump = -10;
   private rideStartOdo = 0;
   minimapCache: { pts: [number, number][]; map: (x: number, z: number) => [number, number] } | null = null;
   garageRideTarget: 'world' | 'chapter1' = 'world';
@@ -1054,9 +1055,13 @@ export class Game {
         if (d < o.radius && d > 0.001) {
           b.pos.x = o.pos.x + (dx / d) * o.radius;
           b.pos.z = o.pos.z + (dz / d) * o.radius;
-          b.speed *= 0.55;
-          b.wallHit = 0.4;
-          audio.thud();
+          if (this.t - this.lastBump > 1.2) {
+            // one soft bump per contact, not a speed loss every frame
+            this.lastBump = this.t;
+            b.speed *= 0.7;
+            b.wallHit = 0.4;
+            audio.thud();
+          }
         }
       }
     }
