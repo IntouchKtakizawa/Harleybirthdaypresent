@@ -41,7 +41,9 @@ export interface BuiltWorld {
   collectibles: THREE.Vector3[];
   destinationFrac?: number;
   lampHeads: THREE.Vector3[];
-  nightGlow: { mat: THREE.MeshStandardMaterial; day: number; night: number }[];
+  /** Materials that glow more at night. For materials with `emissiveIntensity`
+   *  the game sets that; otherwise it scales `material.color` (e.g. GLOW_MAT). */
+  nightGlow: { mat: THREE.Material; day: number; night: number }[];
   roadMat: THREE.MeshStandardMaterial;
   fogScale: number;
   obstacles?: () => Obstacle[];

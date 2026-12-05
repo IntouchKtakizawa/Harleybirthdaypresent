@@ -273,7 +273,12 @@ export class Game {
   private applyNightGlow() {
     if (!this.world || !this.env) return;
     const night = this.env.isNight || this.env.time === 'sunset' ? (this.env.isNight ? 1 : 0.45) : 0;
-    for (const g of this.world.nightGlow) g.mat.emissiveIntensity = THREE.MathUtils.lerp(g.day, g.night, night);
+    for (const g of this.world.nightGlow) {
+      const v = THREE.MathUtils.lerp(g.day, g.night, night);
+      const m = g.mat as THREE.Material & { emissiveIntensity?: number; color?: THREE.Color };
+      if (m.emissiveIntensity !== undefined && !(m as THREE.MeshBasicMaterial).isMeshBasicMaterial) m.emissiveIntensity = v;
+      else m.color?.setScalar(v);
+    }
   }
 
   // ── Achievements ────────────────────────────────────────────────────────
