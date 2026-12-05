@@ -30,6 +30,7 @@ export function App({ game }: G) {
       {screen === 'chapterClear' && <ChapterClear game={game} />}
       {screen === 'photo' && <PhotoBar game={game} />}
       {screen === 'finale' && <Finale game={game} />}
+      {started && <FpsMeter />}
       {started && <Subtitles />}
       {started && <Toasts />}
       <ChapterCard />
@@ -346,7 +347,7 @@ function WorldSelect({ game }: G) {
               <div className="body">
                 <h3>{w.name}</h3>
                 <p>{w.blurb}</p>
-                <p style={{ marginTop: 8, color: 'var(--amber2)', fontSize: 12 }}>Golden tokens {found} / 7</p>
+                <p style={{ marginTop: 8, color: 'var(--amber2)', fontSize: 12 }}>Birthday presents found {found} / 7</p>
               </div>
             </button>
           );
@@ -437,7 +438,9 @@ function Settings({ game }: G) {
         <div className="field">
           <label>Graphics quality</label>
           <Seg value={s.quality} options={[['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} onChange={(v) => { upd({ quality: v as Quality }); game.applyQuality(); }} />
-          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>Applies to the next world you load.</div>
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+            {s.quality === 'low' ? 'Reduced resolution, minimal shadows, short draw distance, no post effects.' : s.quality === 'medium' ? 'Balanced resolution, soft shadows, moderate draw distance.' : 'Higher resolution, sharper shadows, long draw distance, soft glow.'} Scenery density applies to the next world you load.
+          </div>
         </div>
         <div className="field">
           <label>Subtitles</label>
@@ -450,6 +453,23 @@ function Settings({ game }: G) {
         <div className="field">
           <label>Music</label>
           <Seg value={s.musicOn ? 'on' : 'off'} options={[['on', 'On'], ['off', 'Off']]} onChange={(v) => { audio.toggleMusic(v === 'on'); setS({ ...save.settings }); }} />
+        </div>
+        <div className="field">
+          <label>Automatic performance</label>
+          <Seg value={s.autoQuality ? 'on' : 'off'} options={[['on', 'On'], ['off', 'Off']]} onChange={(v) => { upd({ autoQuality: v === 'on' }); if (v === 'off') game.applyQuality(); }} />
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>Lowers the render resolution when frames take too long, raises it again when there is headroom.</div>
+        </div>
+        <div className="field">
+          <label>FPS counter</label>
+          <Seg value={s.showFps ? 'on' : 'off'} options={[['on', 'Show'], ['off', 'Hide']]} onChange={(v) => upd({ showFps: v === 'on' })} />
+        </div>
+        <div className="field">
+          <label>Riding camera</label>
+          <Seg value={s.camera} options={[['standard', 'Third person'], ['close', 'Close'], ['cinematic', 'Cinematic'], ['first', 'First person']]} onChange={(v) => upd({ camera: v as typeof s.camera })} />
+        </div>
+        <div className="field">
+          <label>Camera distance</label>
+          <input type="range" min={0.7} max={1.5} step={0.05} value={s.cameraDistance} onChange={(e) => upd({ cameraDistance: +e.target.value })} aria-label="Camera distance" />
         </div>
         <div className="field">
           <label>Camera shake</label>
@@ -483,7 +503,8 @@ function ControlsList() {
     ['A D / ← →', 'Steer'],
     ['Space', 'Parking brake'],
     ['E', 'Start / stop engine'],
-    ['C', 'Change camera'],
+    ['C', 'Change camera (third person · close · cinematic · first person)'],
+    ['Wheel', 'Camera distance'],
     ['H', 'Headlights'],
     ['F', 'Horn'],
     ['Z / X', 'Left / right indicator'],
@@ -538,7 +559,7 @@ function Credits() {
             </div>
           ))}
         </div>
-        <p style={{ marginTop: 20 }}>Golden 49 tokens found: {save.collectibles.length} / {TOTAL_TOKENS} · Odometer: {save.odometerKm.toFixed(1)} km</p>
+        <p style={{ marginTop: 20 }}>Birthday presents found: {save.collectibles.length} / {TOTAL_TOKENS} · Odometer: {save.odometerKm.toFixed(1)} km</p>
         <p style={{ marginTop: 30, fontFamily: 'var(--display)', fontSize: 28, color: 'var(--amber2)' }}>{CATCHPHRASE}</p>
       </div>
     </div>
@@ -549,7 +570,8 @@ function Credits() {
 const TIPS = [
   'Hold S at a standstill to roll the bike backwards.',
   'Press C to switch between chase, cinematic and rider cameras.',
-  'Golden 49 tokens are hidden on every road. Find all 28 for a surprise.',
+  'Wrapped birthday presents are hidden on every road. Find all 28 for a surprise.',
+  'Scroll the mouse wheel while riding to move the camera closer or further away.',
   'Press P for photo mode. Drag to frame the shot.',
   'The garage radio has a sponsor. Have a listen.',
   'Japan drives on the left — so does traffic here.',
@@ -663,8 +685,11 @@ function Minimap({ game }: G) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let raf = 0;
-    const draw = () => {
+    let last = 0;
+    const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
+      if (now - last < 50) return; // 20 Hz is plenty for a mini-map
+      last = now;
       const c = ref.current;
       const d = game.minimap();
       if (!c) return;
@@ -706,7 +731,7 @@ function Minimap({ game }: G) {
       ctx.closePath();
       ctx.fill();
     };
-    draw();
+    raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
   }, [game]);
   return <canvas className="minimap" ref={ref} width={190} height={190} aria-label="Mini-map" />;
@@ -817,6 +842,22 @@ function Finale({ game }: G) {
 }
 
 // ── Overlays ─────────────────────────────────────────────────────────────────
+function FpsMeter() {
+  const fps = useStore((s) => s.fps);
+  const res = useStore((s) => s.resScale);
+  const [on, setOn] = useState(save.settings.showFps);
+  useEffect(() => {
+    const id = setInterval(() => setOn(save.settings.showFps), 500);
+    return () => clearInterval(id);
+  }, []);
+  if (!on || !fps) return null;
+  return (
+    <div className={`fps ${fps < 30 ? 'bad' : fps < 50 ? 'warn' : ''}`}>
+      {fps} FPS · {Math.round(res * 100)}% res
+    </div>
+  );
+}
+
 function Subtitles() {
   const sub = useStore((s) => s.subtitle);
   if (!sub) return null;

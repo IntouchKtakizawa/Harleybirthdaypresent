@@ -18,6 +18,8 @@ export interface Handling {
   turn: number; // steering multiplier
   brake: number; // m/s²
   weight: number; // display kg
+  roll?: number; // lean agility (1 = average tourer)
+  maxLean?: number; // radians
 }
 
 export interface BikeSpec {
@@ -89,7 +91,7 @@ export const BIKES: BikeSpec[] = [
     passingLamps: false,
     floorboards: true,
     engineFinish: 'black',
-    handling: { accel: 5.4, top: 52, turn: 0.95, brake: 9.5, weight: 375 },
+    handling: { accel: 5.4, top: 52, turn: 0.95, brake: 9.5, weight: 375, roll: 0.9, maxLean: 0.62 },
     displacement: '1,923 cc-class V-twin',
     stats: { power: 8, torque: 9, comfort: 9, handling: 6, style: 9 },
     defaults: custom('#0d1b2a', 'metallic', 'black', 'cast', 'led', 'black', true),
@@ -119,7 +121,7 @@ export const BIKES: BikeSpec[] = [
     passingLamps: false,
     floorboards: true,
     engineFinish: 'black',
-    handling: { accel: 5.5, top: 53, turn: 1.0, brake: 9.5, weight: 380 },
+    handling: { accel: 5.5, top: 53, turn: 1.0, brake: 9.5, weight: 380, roll: 0.95, maxLean: 0.62 },
     displacement: '1,923 cc-class V-twin',
     stats: { power: 8, torque: 9, comfort: 9, handling: 7, style: 8 },
     defaults: custom('#5a0f14', 'pearl', 'black', 'blade', 'quad', 'black', true),
@@ -149,7 +151,7 @@ export const BIKES: BikeSpec[] = [
     passingLamps: true,
     floorboards: true,
     engineFinish: 'chrome',
-    handling: { accel: 5.2, top: 50, turn: 0.95, brake: 9.2, weight: 365 },
+    handling: { accel: 5.2, top: 50, turn: 0.95, brake: 9.2, weight: 365, roll: 0.9, maxLean: 0.6 },
     displacement: '1,868 cc-class V-twin',
     stats: { power: 7, torque: 8, comfort: 8, handling: 6, style: 8 },
     defaults: custom('#1d2b22', 'metallic', 'chrome', 'spoke', 'quad', 'chrome', true),
@@ -179,7 +181,7 @@ export const BIKES: BikeSpec[] = [
     passingLamps: false,
     floorboards: true,
     engineFinish: 'silver',
-    handling: { accel: 6.0, top: 50, turn: 0.9, brake: 9.4, weight: 317 },
+    handling: { accel: 6.0, top: 50, turn: 0.9, brake: 9.4, weight: 317, roll: 0.85, maxLean: 0.58 },
     displacement: '1,868 cc-class V-twin',
     stats: { power: 8, torque: 10, comfort: 7, handling: 6, style: 10 },
     defaults: custom('#b9bcc0', 'metallic', 'chrome', 'disc', 'classic', 'chrome', false),
@@ -209,7 +211,7 @@ export const BIKES: BikeSpec[] = [
     passingLamps: true,
     floorboards: true,
     engineFinish: 'chrome',
-    handling: { accel: 5.4, top: 49, turn: 1.0, brake: 9.2, weight: 330 },
+    handling: { accel: 5.4, top: 49, turn: 1.0, brake: 9.2, weight: 330, roll: 1.0, maxLean: 0.62 },
     displacement: '1,746 cc-class V-twin',
     stats: { power: 7, torque: 8, comfort: 8, handling: 7, style: 9 },
     defaults: custom('#e7dfcf', 'gloss', 'chrome', 'spoke', 'quad', 'chrome', true),
@@ -239,7 +241,7 @@ export const BIKES: BikeSpec[] = [
     passingLamps: false,
     floorboards: false,
     engineFinish: 'black',
-    handling: { accel: 6.4, top: 54, turn: 0.85, brake: 9.6, weight: 310 },
+    handling: { accel: 6.4, top: 54, turn: 0.85, brake: 9.6, weight: 310, roll: 0.9, maxLean: 0.58 },
     displacement: '1,868 cc-class V-twin',
     stats: { power: 9, torque: 9, comfort: 5, handling: 6, style: 10 },
     defaults: custom('#141414', 'gloss', 'chrome', 'blade', 'classic', 'chrome', false),
@@ -269,7 +271,7 @@ export const BIKES: BikeSpec[] = [
     passingLamps: false,
     floorboards: false,
     engineFinish: 'black',
-    handling: { accel: 6.6, top: 55, turn: 1.15, brake: 10, weight: 308 },
+    handling: { accel: 6.6, top: 55, turn: 1.15, brake: 10, weight: 308, roll: 1.25, maxLean: 0.72 },
     displacement: '1,923 cc-class V-twin',
     stats: { power: 9, torque: 9, comfort: 6, handling: 9, style: 9 },
     defaults: custom('#2b2f33', 'matte', 'bronze', 'cast', 'led', 'black', false),
@@ -299,7 +301,7 @@ export const BIKES: BikeSpec[] = [
     passingLamps: false,
     floorboards: false,
     engineFinish: 'black',
-    handling: { accel: 7.0, top: 53, turn: 1.25, brake: 10.5, weight: 228 },
+    handling: { accel: 7.0, top: 53, turn: 1.25, brake: 10.5, weight: 228, roll: 1.4, maxLean: 0.75 },
     displacement: '1,252 cc-class V-twin',
     stats: { power: 8, torque: 7, comfort: 5, handling: 10, style: 8 },
     defaults: custom('#c7c9c4', 'matte', 'black', 'cast', 'led', 'black', false),
@@ -329,7 +331,7 @@ export const BIKES: BikeSpec[] = [
     passingLamps: true,
     floorboards: true,
     engineFinish: 'chrome',
-    handling: { accel: 6.4, top: 56, turn: 1.1, brake: 10, weight: 370 },
+    handling: { accel: 6.4, top: 56, turn: 1.1, brake: 10, weight: 370, roll: 1.1, maxLean: 0.68 },
     displacement: '1,923 cc-class V-twin',
     stats: { power: 10, torque: 10, comfort: 10, handling: 8, style: 10 },
     defaults: custom('#c9a227', 'pearl', 'chrome', 'blade', 'quad', 'chrome', true),

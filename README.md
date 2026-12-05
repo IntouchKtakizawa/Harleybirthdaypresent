@@ -1,6 +1,6 @@
 # Harley Birthday — 49 Years. Endless Roads.
 
-A 3D motorcycle game made by Kenta for his dad's 49th birthday (December 7, 2026).
+A cozy low-poly 3D motorcycle game made by Kenta for his dad's 49th birthday (December 7, 2026).
 
 **Play:** https://intouchktakizawa.github.io/Harleybirthdaypresent/
 
@@ -15,7 +15,8 @@ Walk into a dream garage, pick one of nine cruisers and tourers, customise it, s
 | A D / ← → | Steer |
 | Space | Parking brake |
 | E | Start / stop engine |
-| C | Change camera (chase · cinematic · rider) |
+| C | Change camera (third person · close · cinematic touring · first person) |
+| Mouse wheel | Camera distance |
 | H | Headlights |
 | F | Horn |
 | Z / X | Left / right indicator |
@@ -42,7 +43,7 @@ Gamepad: RT throttle · LT brake · left stick steer · A engine · B horn · X 
   - *The Endless Highway* — a 17 km four-lane loop through farmland (wind turbines), red-rock desert, forest and lakes.
 - **Time of day** (sunrise, day, sunset, night) and **weather** (clear, mist, rain with a wet road).
 - **Birthday Journey** — five chapters: The First Ride → Roads of Kyoto → Memories of Tokyo → The Open Road → The Birthday Destination. The finale has a cinematic camera, lanterns and string lights, fireworks over the sea, a celebratory track, Kenta's message and the reward: *The 49 Special*.
-- **Extras**: photo mode (filters, lens, PNG capture), mini-map, km/h speedometer + tachometer, trip & odometer, 28 golden "49" tokens, 17 achievements, garage radio with a sponsor easter egg, autosave.
+- **Extras**: photo mode (filters, lens, PNG capture), mini-map, km/h speedometer + tachometer, trip & odometer, 28 wrapped birthday presents to find, 17 achievements, garage radio with a sponsor easter egg, autosave.
 
 ## Audio
 
@@ -61,7 +62,7 @@ npm run deploy     # build and publish dist/ to the gh-pages branch
 
 Stack: Vite, TypeScript, Three.js (post-processing bloom, PBR, PMREM sky reflections, soft shadows), React for menus and HUD, Web Audio API, localStorage for progress and settings. No external 3D or image assets: everything is generated in code.
 
-Graphics presets (Low / Medium / High) change resolution, shadows, bloom and scenery density.
+Graphics presets (Low / Medium / High) change resolution, shadows, draw distance, bloom and scenery density; an automatic performance mode adjusts the render resolution from measured frame times, and Settings has an FPS counter. Measurements are in STATUS.md.
 
 ## Status & known limits
 

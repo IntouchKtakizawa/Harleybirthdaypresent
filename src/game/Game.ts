@@ -12,10 +12,10 @@ import { save, persist } from './save';
 import { store, pushToast } from '../ui/store';
 import { audio, TRACKS } from './audio/AudioManager';
 import { BIKES, BIKE_BY_ID, type BikeSpec } from './bikes/catalog';
-import { buildBike, getCustom, type BikeRig } from './bikes/BikeModel';
+import { buildBike, getCustom, buildRider, disposeRider, type BikeRig } from './bikes/BikeModel';
 import { BikeController } from './physics/BikeController';
 import { CameraRig, RIDE_CAMS, CAM_LABEL } from './CameraRig';
-import { Garage } from './world/Garage';
+import { Garage, GARAGE } from './world/Garage';
 import { Environment, TIMES, WEATHERS, type TimeOfDay, type Weather } from './world/Environment';
 import type { BuiltWorld, WorldDef } from './world/worlds/common';
 import { KYOTO } from './world/worlds/kyoto';
@@ -30,6 +30,14 @@ export const WORLD_BY_ID: Record<string, WorldDef> = Object.fromEntries(WORLDS.m
 export const TOTAL_TOKENS = 28;
 
 type Mode = 'idle' | 'menu' | 'garage' | 'garageRide' | 'ride' | 'finale';
+
+/** Graphics presets. Resolution scale is further adjusted at runtime by the
+ *  automatic performance mode (measured frame times). */
+export const QUALITY = {
+  low: { maxDpr: 1, scale: 0.75, shadow: 512, draw: 650, bloom: false, antialias: false },
+  medium: { maxDpr: 1.25, scale: 1, shadow: 1024, draw: 1000, bloom: false, antialias: true },
+  high: { maxDpr: 1.75, scale: 1, shadow: 2048, draw: 1700, bloom: true, antialias: true },
+} as const;
 
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
@@ -64,7 +72,6 @@ export class Game {
   bike: BikeController | null = null;
   bikeRig: BikeRig | null = null;
   headlight: THREE.SpotLight;
-  tailGlow: THREE.PointLight;
   headlightsOn = true;
   indicator: -1 | 0 | 1 = 0;
   private indTimer = 0;
@@ -75,8 +82,20 @@ export class Game {
   private cpArch: THREE.Object3D | null = null;
   private tokens: { mesh: THREE.Object3D; key: string }[] = [];
   private scenicSeen = new Set<string>();
-  private lampLights: THREE.PointLight[] = [];
-  private lampTimer = 0;
+  private cullList: THREE.Object3D[] = [];
+  private cullTimer = 0;
+  /** Runtime resolution multiplier set by the automatic performance mode. */
+  resScale = 1;
+  private frameAvg = 1 / 60;
+  private adaptTimer = 0;
+  private fpsFrames = 0;
+  private fpsTime = 0;
+  private filterActive = false;
+  private tmpA = new THREE.Vector3();
+  private tmpB = new THREE.Vector3();
+  private tmpC = new THREE.Vector3();
+  private rider: THREE.Object3D | null = null;
+  private loadSeq = 0;
   private hudTimer = 0;
   private hornPrev = false;
   private t = 0;
@@ -96,13 +115,14 @@ export class Game {
 
   constructor(container: HTMLElement) {
     const q = save.settings.quality;
-    this.renderer = new THREE.WebGLRenderer({ antialias: q !== 'low', powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    this.renderer = new THREE.WebGLRenderer({ antialias: QUALITY[q].antialias, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.camera.far = QUALITY[q].draw * 1.2;
     container.appendChild(this.renderer.domElement);
     this.rig = new CameraRig(this.camera, this.renderer.domElement);
     this.scene.add(this.camera);
@@ -112,15 +132,9 @@ export class Game {
     this.headlight.shadow.mapSize.set(1024, 1024);
     this.headlight.shadow.bias = -0.0008;
     this.scene.add(this.headlight, this.headlight.target);
-    this.tailGlow = new THREE.PointLight('#ff2010', 0, 6, 2);
-    this.scene.add(this.tailGlow);
-    for (let i = 0; i < 6; i++) {
-      const l = new THREE.PointLight('#ffcf8f', 0, 38, 1.4);
-      this.lampLights.push(l);
-      this.scene.add(l);
-    }
 
     this.setupComposer();
+    this.bindGarageClicks();
     window.addEventListener('resize', () => this.resize());
     this.resize();
     this.bindInput();
@@ -128,9 +142,9 @@ export class Game {
   }
 
   private pixelRatio() {
-    const q = save.settings.quality;
+    const Q = QUALITY[save.settings.quality];
     const dpr = window.devicePixelRatio || 1;
-    return q === 'high' ? Math.min(dpr, 1.6) : q === 'medium' ? Math.min(dpr, 1.2) : 1;
+    return Math.max(0.5, Math.min(dpr, Q.maxDpr) * Q.scale * this.resScale);
   }
 
   private setupComposer() {
@@ -140,8 +154,9 @@ export class Game {
     this.bloom = null;
     const c = new EffectComposer(this.renderer);
     c.addPass(new RenderPass(this.scene, this.camera));
-    if (q !== 'low') {
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.32, 0.92);
+    if (QUALITY[q].bloom) {
+      // half-resolution bloom: soft glow on lanterns/neon without the full-res cost
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.35, 0.4, 0.95);
       c.addPass(this.bloom);
     }
     this.vignette = new ShaderPass(VignetteShader);
@@ -151,9 +166,20 @@ export class Game {
   }
 
   applyQuality() {
+    const Q = QUALITY[save.settings.quality];
+    this.resScale = 1;
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.shadowMap.type = save.settings.quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    this.headlight.castShadow = false;
+    this.camera.far = Q.draw * 1.2;
+    this.camera.updateProjectionMatrix();
+    this.env?.setDrawDistance(Q.draw);
+    if (this.env) {
+      const sz = Q.shadow;
+      this.env.shadowSize = sz;
+      this.env.sun.shadow.mapSize.set(sz, sz);
+      this.env.sun.shadow.map?.dispose();
+      this.env.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
+    }
     this.setupComposer();
     this.resize();
   }
@@ -166,6 +192,32 @@ export class Game {
     this.bloom?.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  // ── Garage clicks (presents, cake, radio, sign, balloons) ────────────────
+  private bindGarageClicks() {
+    const dom = this.renderer.domElement;
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+    dom.addEventListener('pointerdown', (e) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    });
+    dom.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return; // it was a drag
+      if (!this.garage || (this.mode !== 'menu' && this.mode !== 'garage') || this.rig.mode === 'walk') return;
+      const r = dom.getBoundingClientRect();
+      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, this.camera);
+      const hit = this.garage.pick(ray);
+      if (!hit) return;
+      if (hit.id === 'radio') this.garageRadio();
+      else if (hit.id.startsWith('present')) audio.sparkle();
+      else audio.chime();
+      pushToast({ kind: 'info', title: hit.label, body: hit.id.startsWith('present') ? 'A little surprise from Kenta.' : '' }, 2600);
+    });
   }
 
   // ── Input ────────────────────────────────────────────────────────────────
@@ -224,16 +276,7 @@ export class Game {
     }
     if (b.startEngine()) {
       store.set({ hint: null });
-      setTimeout(() => {
-        if (!this.bike?.engineOn) return;
-        store.setHud({ engineOn: true });
-        this.achieve('first_ride');
-        if (this.mode === 'garageRide' && this.garage) {
-          this.garage.doorTarget = 1;
-          if (this.garageRideTarget === 'chapter1') audio.voice('navi_controls');
-          else store.set({ hint: 'The door is open — ride out to the road' });
-        }
-      }, 1150);
+      // The door opens from the ride loop once the engine is actually running.
     }
   }
 
@@ -242,6 +285,11 @@ export class Game {
     const i = RIDE_CAMS.indexOf(this.rig.mode);
     const m = RIDE_CAMS[(i + 1) % RIDE_CAMS.length];
     this.rig.setMode(m);
+    if (m !== 'orbit' && m !== 'walk' && m !== 'photo') {
+      save.settings.camera = m;
+      persist();
+    }
+    if (this.bike && (m === 'standard' || m === 'close')) this.rig.snapBehind(this.bike);
     store.setHud({ camera: CAM_LABEL[m] });
   }
 
@@ -344,12 +392,13 @@ export class Game {
     this.scene.environmentIntensity = 0.55;
     this.scene.background = new THREE.Color('#050506');
     this.scene.fog = null;
-    this.renderer.toneMappingExposure = 0.9;
+    this.renderer.toneMappingExposure = 0.95;
     this.rig.floorAt = () => 0;
     this.rig.bounds = { minX: -20.5, maxX: 20.5, minZ: -13.5, maxZ: 13.5 };
   }
 
   enterMenu() {
+    this.loadSeq++;
     this.chapter = null;
     this.endRide();
     this.showGarageScene();
@@ -366,6 +415,7 @@ export class Game {
   }
 
   enterGarage() {
+    this.loadSeq++;
     this.chapter = null;
     this.endRide();
     this.showGarageScene();
@@ -462,17 +512,18 @@ export class Game {
     g.setObstacles(others);
     this.bike = new BikeController(spec.handling, rig, g.ground);
     this.bike.place(new THREE.Vector3(0, 0, 3), Math.PI);
+    this.attachRider(rig);
     this.hookBike();
     this.mode = 'garageRide';
     g.doorTarget = 0;
     this.rig.floorAt = () => 0;
-    this.rig.setMode('chase');
+    this.rig.setMode(save.settings.camera);
     this.rig.snapBehind(this.bike);
     this.indicator = 0;
     this.headlightsOn = true;
     this.rideStartOdo = save.odometerKm;
     store.set({ screen: 'ride', hint: 'Press E to start the engine', mission: this.chapter ? { chapterTitle: `Chapter 1 · ${this.chapter.title}`, objective: this.chapter.objective, progress: '' } : { chapterTitle: 'Free Ride', objective: 'Start the engine and ride out to the road', progress: WORLD_BY_ID[this.rideWorldId].name } });
-    store.setHud({ engineOn: false, camera: CAM_LABEL.chase, worldName: 'The Garage', headlights: true, indicator: 0 });
+    store.setHud({ engineOn: false, camera: CAM_LABEL[save.settings.camera], worldName: 'The Garage', headlights: true, indicator: 0 });
     if (target !== 'chapter1') audio.voice('navi_engine');
   }
 
@@ -481,6 +532,20 @@ export class Game {
     this.bike.onWall = (s) => {
       if (s > 0.25 && Math.random() < 0.08) audio.thud();
     };
+  }
+
+  private attachRider(rig: BikeRig) {
+    this.detachRider();
+    const r = buildRider();
+    rig.riderSeat.add(r); // direct child: the bike auto-fits hands and boots
+    this.rider = r;
+  }
+
+  private detachRider() {
+    if (!this.rider) return;
+    this.rider.parent?.remove(this.rider);
+    disposeRider(this.rider as THREE.Group);
+    this.rider = null;
   }
 
   // ── Worlds ───────────────────────────────────────────────────────────────
@@ -503,10 +568,10 @@ export class Game {
     this.cpArch = null;
     this.fireworks.forEach((f) => this.scene.remove(f.pts));
     this.fireworks = [];
-    this.lampLights.forEach((l) => (l.intensity = 0));
   }
 
   private endRide() {
+    this.detachRider();
     if (this.bikeRig && ![...this.garageRigs.values()].includes(this.bikeRig)) {
       this.scene.remove(this.bikeRig.root);
       this.bikeRig.dispose();
@@ -514,7 +579,6 @@ export class Game {
     this.bike = null;
     this.bikeRig = null;
     this.headlight.intensity = 0;
-    this.tailGlow.intensity = 0;
     audio.silenceEngine();
     audio.hornStop();
     this.photo = false;
@@ -525,6 +589,7 @@ export class Game {
 
   async loadWorld(id: string, opts: { chapter?: Chapter; time?: TimeOfDay; weather?: Weather } = {}) {
     const def = WORLD_BY_ID[id];
+    const seq = ++this.loadSeq; // a newer load cancels this one
     store.set({ screen: 'loading', loadingText: `${def.name} · ${def.nameJa}`, loadingProgress: 0.1, hint: null });
     this.endRide();
     this.mode = 'idle';
@@ -532,19 +597,27 @@ export class Game {
     this.clearWorld();
     await nextFrame();
     await nextFrame();
+    if (seq !== this.loadSeq) return;
     store.set({ loadingProgress: 0.35 });
     await nextFrame();
+    if (seq !== this.loadSeq) return;
     const q = save.settings.quality;
     const world = def.build(q);
     store.set({ loadingProgress: 0.75 });
     await nextFrame();
+    if (seq !== this.loadSeq) {
+      world.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      return;
+    }
     this.world = world;
     this.worldDef = def;
     this.scene.add(world.group);
-    this.env = new Environment(this.renderer, this.scene, q === 'high' ? 2048 : 1024);
+    this.env = new Environment(this.renderer, this.scene, QUALITY[q].shadow);
+    this.env.setDrawDistance(QUALITY[q].draw);
     this.env.fogScale = world.fogScale;
     this.setTimeWeather(opts.time ?? def.defaultTime, opts.weather ?? def.defaultWeather);
     this.minimapCache = world.track.minimapPath(180);
+    this.buildCullList();
 
     // player bike
     const spec = BIKE_BY_ID[save.selectedBike] ?? BIKES[0];
@@ -553,6 +626,7 @@ export class Game {
     this.bikeRig = rig;
     this.bike = new BikeController(spec.handling, rig, world.track);
     this.hookBike();
+    this.attachRider(rig);
     const startFrac = opts.chapter?.startFrac ?? world.spawnFrac;
     const f = world.track.frameAt(startFrac);
     const lane = -world.track.halfWidth * 0.45; // keep left, as in Japan
@@ -560,7 +634,7 @@ export class Game {
     this.bike.place(p, Math.atan2(f.t.x, f.t.z), f.i);
     this.bike.engineOn = true;
     this.rig.floorAt = (x, z) => (this.world && this.bike ? this.world.track.heightAt(x, z, this.bike.hint.i) : 0);
-    this.rig.setMode('chase');
+    this.rig.setMode(save.settings.camera);
     this.rig.snapBehind(this.bike);
     this.headlightsOn = true;
     this.indicator = 0;
@@ -572,6 +646,7 @@ export class Game {
       if (save.collectibles.includes(key)) return;
       const mesh = token49();
       mesh.position.copy(pos);
+      mesh.userData.baseY = pos.y;
       world.group.add(mesh);
       this.tokens.push({ mesh, key });
     });
@@ -598,9 +673,10 @@ export class Game {
     this.reachedTon = false;
     store.set({ loadingProgress: 1 });
     await nextFrame();
+    if (seq !== this.loadSeq) return;
     this.mode = 'ride';
     store.set({ screen: 'ride' });
-    store.setHud({ worldName: def.name, engineOn: true, camera: CAM_LABEL.chase, headlights: true, indicator: 0, trip: 0 });
+    store.setHud({ worldName: def.name, engineOn: true, camera: CAM_LABEL[save.settings.camera], headlights: true, indicator: 0, trip: 0 });
     this.updateMission();
     if (this.chapter) {
       store.set({ chapterCard: { ja: `チャプター${this.chapter.n}　${this.chapter.titleJa}`, en: `Chapter ${this.chapter.n} — ${this.chapter.title}` } });
@@ -640,7 +716,7 @@ export class Game {
     if (!this.world) return;
     if (!this.chapter) {
       const found = save.collectibles.filter((k) => k.startsWith(this.world!.id + ':')).length;
-      store.set({ mission: { chapterTitle: 'Free Roam', objective: `Golden 49 tokens: ${found} / ${this.world.collectibles.length}`, progress: `Scenic stops: ${this.world.scenic.map((s) => s.en).join(' · ')}` } });
+      store.set({ mission: { chapterTitle: 'Free Roam', objective: `Birthday presents found: ${found} / ${this.world.collectibles.length}`, progress: `Scenic stops: ${this.world.scenic.map((s) => s.en).join(' · ')}` } });
       return;
     }
     const cps = this.world.checkpoints;
@@ -814,7 +890,7 @@ export class Game {
         this.bike.frozen = false;
         this.bike.engineOn = true;
       }
-      this.rig.setMode('chase');
+      this.rig.setMode(save.settings.camera);
       store.set({ screen: 'ride' });
       store.setHud({ engineOn: true });
       this.updateMission();
@@ -850,7 +926,7 @@ export class Game {
   exitPhoto() {
     this.photo = false;
     this.paused = false;
-    this.rig.setMode('chase');
+    this.rig.setMode(save.settings.camera);
     this.setFilter('none');
     store.set({ screen: 'ride' });
   }
@@ -861,6 +937,7 @@ export class Game {
     u.sat.value = name === 'bw' ? 0 : name === 'cinematic' ? 0.8 : name === 'warm' ? 1.15 : 1;
     u.sepia.value = name === 'warm' ? 0.25 : name === 'vintage' ? 0.65 : 0;
     u.strength.value = name === 'cinematic' ? 0.75 : name === 'none' ? 0.35 : 0.55;
+    this.filterActive = name !== 'none';
     store.set({ photoFilter: name });
   }
 
@@ -883,37 +960,43 @@ export class Game {
 
   // ── Loop ─────────────────────────────────────────────────────────────────
   private loop() {
-    const dt = Math.min(0.05, this.clock.getDelta());
+    const rawDt = this.clock.getDelta();
+    const dt = Math.min(0.05, rawDt);
     this.t += dt;
+    this.measure(rawDt);
     const ctrl = input.read();
+    const ride = (this.mode === 'garageRide' || this.mode === 'ride' || this.mode === 'finale') && this.bike;
+    // Paused (not photo): freeze everything and redraw at a low rate.
+    if (this.paused && !this.photo) {
+      audio.updateEngine(0, 0, false, false);
+      if ((this.fpsFrames & 3) === 0) this.render(dt);
+      return;
+    }
 
     if (this.garage && (this.mode === 'menu' || this.mode === 'garage' || this.mode === 'garageRide')) this.garage.update(dt);
 
     if (this.mode === 'menu' || this.mode === 'garage') {
       if (this.rig.mode === 'walk') this.rig.updateWalk(dt, input.keys);
       else this.rig.updateOrbit(dt);
-      // gentle headlight breathing on the hero bike
       const hero = this.garageRigs.get(save.selectedBike);
       if (hero) hero.headlightMat.emissiveIntensity = 1.1 + Math.sin(this.t * 1.6) * 0.45;
     }
 
-    if ((this.mode === 'garageRide' || this.mode === 'ride' || this.mode === 'finale') && this.bike) {
+    if (ride && this.bike) {
       const b = this.bike;
-      if (!this.paused) {
+      if (!this.photo) {
         b.update(dt, ctrl);
         this.handleRideLogic(dt);
-      } else if (this.photo) {
-        b.apply(0);
       }
       if (this.photo) this.rig.updateOrbit(dt);
       else if (this.mode === 'finale') {
         this.rig.updateOrbit(dt);
         this.updateFinale(dt);
-      } else this.rig.updateRide(dt, b, this.mode === 'ride' ? this.world?.track ?? null : null, input.keys);
+      } else this.rig.updateRide(dt, b, this.mode === 'ride' ? this.world?.track ?? null : null);
       this.updateBikeLights(dt);
-      audio.updateEngine(b.rpm, b.throttle, b.engineOn && !this.paused, b.starting > 0);
-      // horn
-      const horn = input.hornHeld && !this.paused;
+      if (this.rider) this.rider.visible = this.rig.mode !== 'first' || this.photo;
+      audio.updateEngine(b.rpm, b.throttle, b.engineOn && !this.photo, b.starting > 0);
+      const horn = input.hornHeld && !this.photo;
       if (horn && !this.hornPrev) {
         audio.hornStart();
         save.hornCount++;
@@ -923,28 +1006,35 @@ export class Game {
       this.hornPrev = horn;
     }
 
-    if (this.world && this.env) {
-      this.world.update(dt, this.t, this.bike?.pos ?? this.camera.position);
-      this.env.update(dt, this.bike?.pos ?? this.camera.position, this.camera);
-      this.updateLampLights(dt);
-      this.tokens.forEach((tk, i) => {
-        tk.mesh.rotation.y = this.t * 1.8 + i;
-        tk.mesh.position.y += Math.sin(this.t * 2 + i) * 0.003;
-      });
-      if (this.cpArch) this.cpArch.children.forEach((c) => ((c as THREE.Mesh).position.y += 0));
+    if (this.world && this.env && !this.photo) {
+      const focus = this.bike ? this.bike.drawPos : this.camera.position;
+      this.world.update(dt, this.t, focus);
+      this.env.update(dt, focus, this.camera);
+      for (let i = 0; i < this.tokens.length; i++) {
+        const tk = this.tokens[i];
+        tk.mesh.rotation.y = this.t * 1.6 + i;
+        tk.mesh.position.y = (tk.mesh.userData.baseY ?? tk.mesh.position.y) + Math.sin(this.t * 2 + i) * 0.15;
+      }
+    }
+    if (this.world) {
+      this.cullTimer -= dt;
+      if (this.cullTimer <= 0) {
+        this.cullTimer = 0.25;
+        this.distanceCull();
+      }
     }
     this.updateFireworks(dt);
 
     this.hudTimer -= dt;
     if (this.hudTimer <= 0 && this.bike) {
-      this.hudTimer = 1 / 15;
+      this.hudTimer = 1 / 10;
       const b = this.bike;
       store.setHud({
         speed: Math.round(b.kmh),
-        rpm: Math.round(b.rpm),
+        rpm: Math.round(b.rpm / 50) * 50,
         gear: !b.engineOn ? 'N' : b.speed < -0.1 ? 'R' : b.kmh < 1 && b.throttle < 0.05 ? 'N' : b.gear,
-        odometer: save.odometerKm,
-        trip: (b.distance / 1000),
+        odometer: Math.round(save.odometerKm * 10) / 10,
+        trip: Math.round(b.distance / 100) / 10,
         parking: b.parking,
         braking: b.braking,
         indicatorBlink: this.indOn,
@@ -953,8 +1043,55 @@ export class Game {
     this.render(dt);
   }
 
+  /** Frame timing: FPS counter + automatic resolution scaling. */
+  private measure(rawDt: number) {
+    if (rawDt <= 0 || rawDt > 0.5) return;
+    this.frameAvg += (rawDt - this.frameAvg) * 0.05;
+    this.fpsFrames++;
+    this.fpsTime += rawDt;
+    if (this.fpsTime >= 0.5) {
+      if (save.settings.showFps) store.set({ fps: Math.round(this.fpsFrames / this.fpsTime), resScale: Math.round(this.resScale * 100) / 100 });
+      this.fpsFrames = 0;
+      this.fpsTime = 0;
+    }
+    if (!save.settings.autoQuality || this.paused || document.hidden) return;
+    this.adaptTimer -= rawDt;
+    if (this.adaptTimer > 0) return;
+    this.adaptTimer = 1.5;
+    const target = save.settings.quality === 'low' ? 1 / 40 : 1 / 58;
+    let next = this.resScale;
+    if (this.frameAvg > target * 1.12) next = Math.max(0.55, this.resScale - 0.1);
+    else if (this.frameAvg < target * 0.8) next = Math.min(1, this.resScale + 0.05);
+    if (Math.abs(next - this.resScale) > 0.001) {
+      this.resScale = next;
+      this.renderer.setPixelRatio(this.pixelRatio());
+      this.resize();
+    }
+  }
+
+  /** Hide world chunks beyond the draw distance (cheap: every 0.25 s). */
+  private distanceCull() {
+    const cam = this.camera.position;
+    const d = this.env?.drawDistance ?? 1000;
+    for (const o of this.cullList) {
+      const c = o.userData.cull as { center: THREE.Vector3; radius: number };
+      const dx = c.center.x - cam.x;
+      const dz = c.center.z - cam.z;
+      const lim = d + c.radius;
+      o.visible = dx * dx + dz * dz < lim * lim;
+    }
+  }
+
+  private buildCullList() {
+    this.cullList = [];
+    this.world?.group.traverse((o) => {
+      if (o.userData.cull) this.cullList.push(o);
+    });
+  }
+
   private render(_dt: number) {
-    if (this.composer) this.composer.render();
+    const usePost = !!this.bloom || this.filterActive;
+    if (usePost && this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   }
 
@@ -962,22 +1099,17 @@ export class Game {
     const rig = this.bikeRig;
     const b = this.bike;
     if (!rig || !b) return;
-    const night = this.env ? (this.env.isNight ? 1 : this.env.time === 'sunset' || this.env.weather !== 'clear' ? 0.55 : 0.15) : 0.7;
+    const night = this.env ? (this.env.isNight ? 1 : this.env.time === 'sunset' || this.env.weather !== 'clear' ? 0.5 : 0.1) : 0.6;
     const on = this.headlightsOn && (b.engineOn || b.starting > 0 || this.mode === 'finale');
-    rig.headlightMat.emissiveIntensity = on ? 2.5 + night * 2 : 0.05;
+    rig.headlightMat.emissiveIntensity = on ? 2 + night * 2 : 0.05;
     rig.drlMat.emissiveIntensity = b.engineOn ? 2.5 : 0.1;
-    rig.brakeMat.emissiveIntensity = b.engineOn || b.starting > 0 ? (b.braking ? 4.5 : 0.9) : 0.15;
-    const anchor = new THREE.Vector3();
+    rig.brakeMat.emissiveIntensity = b.engineOn || b.starting > 0 ? (b.braking ? 4.5 : 1) : 0.15;
+    const anchor = this.tmpA;
     rig.headlightAnchor.getWorldPosition(anchor);
     this.headlight.position.copy(anchor);
-    const fwd = new THREE.Vector3(Math.sin(b.heading), -0.12, Math.cos(b.heading));
-    this.headlight.target.position.copy(anchor).addScaledVector(fwd, 20);
-    this.headlight.intensity = on ? (this.mode === 'garageRide' ? 60 : 30 + night * 220) : 0;
-    const tail = new THREE.Vector3();
-    rig.tailAnchor.getWorldPosition(tail);
-    this.tailGlow.position.copy(tail);
-    this.tailGlow.intensity = b.engineOn ? (b.braking ? 3 : 0.6) * (0.4 + night) : 0;
-    // indicators
+    const h = b.drawHeading;
+    this.headlight.target.position.set(anchor.x + Math.sin(h) * 20, anchor.y - 2.4, anchor.z + Math.cos(h) * 20);
+    this.headlight.intensity = on ? (this.mode === 'garageRide' ? 8 : 4 + night * 70) : 0;
     if (this.indicator !== 0) {
       this.indTimer -= dt;
       this.indAuto -= dt;
@@ -995,32 +1127,6 @@ export class Game {
     rig.indRightMat.emissiveIntensity = this.indicator === 1 && this.indOn ? 4 : 0;
   }
 
-  private updateLampLights(dt: number) {
-    if (!this.world || !this.env || !this.bike) return;
-    this.lampTimer -= dt;
-    const night = this.env.isNight;
-    if (this.lampTimer > 0) return;
-    this.lampTimer = 0.3;
-    if (!night || !this.world.lampHeads.length) {
-      this.lampLights.forEach((l) => (l.intensity = 0));
-      return;
-    }
-    const p = this.bike.pos;
-    const sorted = this.world.lampHeads
-      .map((h) => ({ h, d: h.distanceToSquared(p) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, this.lampLights.length);
-    this.lampLights.forEach((l, i) => {
-      const s = sorted[i];
-      if (!s) {
-        l.intensity = 0;
-        return;
-      }
-      l.position.copy(s.h).add(new THREE.Vector3(0, -0.4, 0));
-      l.intensity = 160;
-    });
-  }
-
   private handleRideLogic(dt: number) {
     const b = this.bike!;
     // odometer
@@ -1033,6 +1139,20 @@ export class Game {
     }
 
     if (this.mode === 'garageRide' && this.garage) {
+      if (b.engineOn && this.garage.doorTarget === 0) {
+        store.setHud({ engineOn: true });
+        this.achieve('first_ride');
+        this.garage.doorTarget = 1;
+        if (this.garageRideTarget === 'chapter1') audio.voice('navi_controls');
+        else store.set({ hint: 'The door is open — ride out to the road' });
+      }
+      // a closed door is a wall
+      const doorLine = -GARAGE.d / 2 + 1.4;
+      if (!this.garage.doorIsOpen && b.pos.z < doorLine) {
+        b.pos.z = doorLine;
+        b.speed *= 0.5;
+        b.wallHit = 0.3;
+      }
       if (b.pos.z < this.garage.exitZ + 6) {
         // left the garage: on to the road
         const target = this.garageRideTarget;
@@ -1080,7 +1200,7 @@ export class Game {
         audio.sparkle();
         audio.voice('navi_collectible');
         const n = save.collectibles.length;
-        pushToast({ kind: 'collectible', title: 'Golden 49 token', body: `${n} / ${TOTAL_TOKENS} found` });
+        pushToast({ kind: 'collectible', title: 'You found a birthday present!', body: `${n} / ${TOTAL_TOKENS} presents unwrapped` });
         if (n >= 7) this.achieve('tokens7');
         if (n >= TOTAL_TOKENS) {
           this.achieve('tokens_all');

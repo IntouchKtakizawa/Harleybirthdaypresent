@@ -40,85 +40,50 @@ function noiseFill(ctx: CanvasRenderingContext2D, w: number, h: number, base: [n
   ctx.putImageData(img, 0, 0);
 }
 
-/** Asphalt road with lane markings. u: 0..1 across, v: along (repeat). */
+/** Soft stylised asphalt with rounded lane paint. u: 0..1 across, v: along (repeat).
+ *  Tint lives in the texture because the game resets `roadMat.color`. */
 export function roadTexture(kind: 'country' | 'city' | 'highway' | 'coast') {
   const key = `road-${kind}`;
   if (cache.has(key)) return cache.get(key)!;
-  const [c, ctx] = canvas(512, 1024);
-  noiseFill(ctx, 512, 1024, kind === 'city' ? [48, 49, 52] : [58, 58, 60], 26, 7);
-  const r = rng(11);
-  // patches & tar seams
-  for (let i = 0; i < 40; i++) {
-    ctx.fillStyle = `rgba(${20 + r() * 30},${20 + r() * 30},${22 + r() * 30},${0.12 + r() * 0.12})`;
+  const W = 256;
+  const Hh = 512;
+  const [c, ctx] = canvas(W, Hh);
+  const base: Record<string, string> = { country: '#7d8088', city: '#6e717e', highway: '#7a7d88', coast: '#80818a' };
+  ctx.fillStyle = base[kind];
+  ctx.fillRect(0, 0, W, Hh);
+  // very soft wear bands (no noise: stylised and calm)
+  ctx.fillStyle = 'rgba(255,255,255,0.035)';
+  for (const x of [0.25, 0.75]) ctx.fillRect(x * W - 22, 0, 44, Hh);
+  ctx.fillStyle = 'rgba(0,0,0,0.04)';
+  for (const x of [0.12, 0.38, 0.62, 0.88]) ctx.fillRect(x * W - 6, 0, 12, Hh);
+  const white = '#f6f3ea';
+  const yellow = '#f2c14e';
+  const pill = (x: number, y: number, w: number, h: number, col: string) => {
+    ctx.fillStyle = col;
     ctx.beginPath();
-    ctx.ellipse(r() * 512, r() * 1024, 20 + r() * 60, 10 + r() * 50, r() * 3, 0, Math.PI * 2);
+    const r = Math.min(w, h) / 2;
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
     ctx.fill();
-  }
-  // tyre wear lanes
-  ctx.fillStyle = 'rgba(20,20,22,0.18)';
-  for (const x of [0.16, 0.34, 0.66, 0.84]) ctx.fillRect(x * 512 - 18, 0, 36, 1024);
-  const white = '#e9e6dc';
-  const yellow = '#e2b13c';
-  // edge lines
-  ctx.fillStyle = white;
-  ctx.fillRect(12, 0, 10, 1024);
-  ctx.fillRect(490, 0, 10, 1024);
-  if (kind === 'highway') {
-    ctx.fillStyle = white;
-    for (const x of [0.333, 0.666]) for (let y = 0; y < 1024; y += 256) ctx.fillRect(x * 512 - 5, y, 10, 140);
-  } else if (kind === 'city') {
-    ctx.fillStyle = white;
-    for (let y = 0; y < 1024; y += 200) ctx.fillRect(251, y, 10, 110);
-  } else {
-    ctx.fillStyle = yellow;
-    ctx.fillRect(244, 0, 9, 1024);
-    ctx.fillRect(259, 0, 9, 1024);
-  }
-  // wear on paint
-  for (let i = 0; i < 2500; i++) {
-    ctx.fillStyle = `rgba(55,55,58,${r() * 0.5})`;
-    ctx.fillRect(r() * 512, r() * 1024, 2, 2);
-  }
-  const t = finish(c);
-  cache.set(key, t);
-  return t;
-}
-
-export function groundTexture(kind: 'grass' | 'forest' | 'sand' | 'rock' | 'dirt' | 'field' | 'desert') {
-  const key = `ground-${kind}`;
-  if (cache.has(key)) return cache.get(key)!;
-  const [c, ctx] = canvas(512, 512);
-  const base: Record<string, [number, number, number]> = {
-    grass: [72, 96, 46],
-    forest: [46, 66, 36],
-    sand: [196, 178, 140],
-    rock: [104, 100, 94],
-    dirt: [96, 78, 58],
-    field: [128, 132, 66],
-    desert: [176, 140, 96],
   };
-  noiseFill(ctx, 512, 512, base[kind], kind === 'sand' ? 24 : 40, kind.length * 13, 0.7);
-  const r = rng(kind.length * 31);
-  for (let i = 0; i < 900; i++) {
-    const [b0, b1, b2] = base[kind];
-    const k = 0.75 + r() * 0.5;
-    ctx.fillStyle = `rgba(${b0 * k},${b1 * k},${b2 * k},0.35)`;
-    ctx.beginPath();
-    ctx.arc(r() * 512, r() * 512, 2 + r() * 14, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  if (kind === 'grass' || kind === 'forest' || kind === 'field') {
-    for (let i = 0; i < 4000; i++) {
-      ctx.strokeStyle = `rgba(${30 + r() * 60},${70 + r() * 70},${20 + r() * 30},0.5)`;
-      const x = r() * 512;
-      const y = r() * 512;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + (r() - 0.5) * 4, y - 3 - r() * 6);
-      ctx.stroke();
-    }
+  ctx.fillStyle = white;
+  ctx.fillRect(7, 0, 6, Hh);
+  ctx.fillRect(W - 13, 0, 6, Hh);
+  if (kind === 'highway') {
+    for (const x of [0.333, 0.666]) for (let y = 0; y < Hh; y += 256) pill(x * W - 3, y + 40, 6, 140, white);
+  } else if (kind === 'city') {
+    for (let y = 0; y < Hh; y += 128) pill(W / 2 - 3, y + 20, 6, 70, white);
+  } else {
+    // soft double centre line, cute and bright
+    ctx.fillStyle = yellow;
+    ctx.fillRect(W / 2 - 9, 0, 5, Hh);
+    ctx.fillRect(W / 2 + 4, 0, 5, Hh);
   }
   const t = finish(c);
+  t.anisotropy = 4;
   cache.set(key, t);
   return t;
 }
@@ -151,47 +116,6 @@ export function concreteTexture(polished = true) {
   const t = finish(c);
   cache.set(key, t);
   return t;
-}
-
-/** Facade with lit windows; emissive map uses the same layout. */
-export function facadeTextures(seed: number, style: 'office' | 'apartment' | 'shop') {
-  const key = `facade-${seed}-${style}`;
-  if (cache.has(key)) return cache.get(key) as unknown as { map: THREE.Texture; emissive: THREE.Texture };
-  const [c, ctx] = canvas(256, 512);
-  const [e, ectx] = canvas(256, 512);
-  const r = rng(seed);
-  const wall = style === 'office' ? [34, 40, 50] : style === 'apartment' ? [120, 112, 100] : [60, 50, 48];
-  noiseFill(ctx, 256, 512, wall as [number, number, number], 14, seed);
-  ectx.fillStyle = '#000';
-  ectx.fillRect(0, 0, 256, 512);
-  const cols = style === 'office' ? 8 : 5;
-  const rows = style === 'office' ? 16 : 10;
-  const cw = 256 / cols;
-  const rh = 512 / rows;
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      const lit = r() < (style === 'office' ? 0.55 : 0.45);
-      const wx = x * cw + cw * 0.15;
-      const wy = y * rh + rh * 0.18;
-      const ww = cw * 0.7;
-      const wh = rh * 0.6;
-      ctx.fillStyle = style === 'office' ? '#1b2838' : '#2a2f38';
-      ctx.fillRect(wx, wy, ww, wh);
-      if (lit) {
-        const warm = r() < 0.7;
-        const col = warm ? `hsl(${35 + r() * 15},${60 + r() * 30}%,${60 + r() * 20}%)` : `hsl(${190 + r() * 30},60%,${70 + r() * 15}%)`;
-        ectx.fillStyle = col;
-        ectx.fillRect(wx, wy, ww, wh);
-        ctx.fillStyle = col;
-        ctx.globalAlpha = 0.35;
-        ctx.fillRect(wx, wy, ww, wh);
-        ctx.globalAlpha = 1;
-      }
-    }
-  }
-  const res = { map: finish(c), emissive: finish(e) };
-  cache.set(key, res as unknown as THREE.Texture);
-  return res;
 }
 
 /** Neon / signboard text texture. */

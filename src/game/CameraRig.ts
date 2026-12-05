@@ -1,21 +1,39 @@
+// Cameras: four riding modes plus orbit (garage/finale), walk and photo.
+// Riding cameras use a critically damped spring and a lagged yaw so the view
+// never snaps, swings or shakes; they look ahead into turns and avoid terrain.
 import * as THREE from 'three';
 import type { BikeController } from './physics/BikeController';
 import type { Track } from './world/Track';
 import { save } from './save';
 
-export type CamMode = 'chase' | 'cinematic' | 'first' | 'orbit' | 'walk' | 'photo';
-export const RIDE_CAMS: CamMode[] = ['chase', 'cinematic', 'first'];
+export type CamMode = 'standard' | 'close' | 'cinematic' | 'first' | 'orbit' | 'walk' | 'photo';
+export const RIDE_CAMS: CamMode[] = ['standard', 'close', 'cinematic', 'first'];
 export const CAM_LABEL: Record<CamMode, string> = {
-  chase: 'Chase',
-  cinematic: 'Cinematic',
-  first: 'Rider view',
+  standard: 'Third person',
+  close: 'Close third person',
+  cinematic: 'Cinematic touring',
+  first: 'First person',
   orbit: 'Orbit',
   walk: 'Walk',
   photo: 'Photo',
 };
 
-const tmp = new THREE.Vector3();
-const tmp2 = new THREE.Vector3();
+/** Critically damped spring towards a target (Unity-style SmoothDamp). */
+function smoothDamp(cur: THREE.Vector3, target: THREE.Vector3, vel: THREE.Vector3, smoothTime: number, dt: number) {
+  const omega = 2 / Math.max(0.0001, smoothTime);
+  const x = omega * dt;
+  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const cx = cur.x - target.x;
+  const cy = cur.y - target.y;
+  const cz = cur.z - target.z;
+  const tx = (vel.x + omega * cx) * dt;
+  const ty = (vel.y + omega * cy) * dt;
+  const tz = (vel.z + omega * cz) * dt;
+  vel.set((vel.x - omega * tx) * exp, (vel.y - omega * ty) * exp, (vel.z - omega * tz) * exp);
+  cur.set(target.x + (cx + tx) * exp, target.y + (cy + ty) * exp, target.z + (cz + tz) * exp);
+}
+
+const dampAngle = (a: number, b: number, rate: number, dt: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * (1 - Math.exp(-rate * dt));
 
 export class CameraRig {
   mode: CamMode = 'orbit';
@@ -24,20 +42,30 @@ export class CameraRig {
   orbitPitch = 0.18;
   orbitDist = 6;
   orbitAuto = 0.12;
-  private cinePos = new THREE.Vector3();
-  private cineTimer = 0;
-  private lookAt = new THREE.Vector3();
-  private shake = 0;
   walkYaw = Math.PI;
   walkPitch = 0;
   walkPos = new THREE.Vector3(0, 1.7, -8);
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
   floorAt: (x: number, z: number) => number = () => 0;
+  fovBase = 58;
+  /** Extra multiplier from the mouse wheel while riding. */
+  zoom = 1;
+
+  private vel = new THREE.Vector3();
+  private look = new THREE.Vector3();
+  private lookVel = new THREE.Vector3();
+  private camYaw = 0;
+  private roll = 0;
+  private cinePos = new THREE.Vector3();
+  private cineTimer = 0;
   private dragging = false;
   private lastX = 0;
   private lastY = 0;
-  fovBase = 60;
-  roll = 0;
+  // scratch vectors (no per-frame allocation)
+  private v1 = new THREE.Vector3();
+  private v2 = new THREE.Vector3();
+  private v3 = new THREE.Vector3();
+  private up = new THREE.Vector3(0, 1, 0);
 
   constructor(public camera: THREE.PerspectiveCamera, dom: HTMLElement) {
     dom.addEventListener('pointerdown', (e) => {
@@ -69,6 +97,8 @@ export class CameraRig {
       (e) => {
         if (this.mode === 'orbit' || this.mode === 'photo') {
           this.orbitDist = THREE.MathUtils.clamp(this.orbitDist * (1 + e.deltaY * 0.001), 1.6, 40);
+        } else if (this.mode === 'standard' || this.mode === 'close') {
+          this.zoom = THREE.MathUtils.clamp(this.zoom * (1 + e.deltaY * 0.0008), 0.7, 1.6);
         }
       },
       { passive: true },
@@ -80,92 +110,130 @@ export class CameraRig {
     this.cineTimer = 0;
   }
 
-  /** Riding cameras. */
-  updateRide(dt: number, bike: BikeController, track: Track | null, keys: Set<string>) {
+  /** Put a riding camera right behind the bike with no smoothing history. */
+  snapBehind(bike: BikeController) {
+    this.camYaw = bike.heading;
+    this.vel.set(0, 0, 0);
+    this.lookVel.set(0, 0, 0);
+    const dir = this.v1.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+    this.camera.position.copy(bike.pos).addScaledVector(dir, -6).addScaledVector(this.up, 2);
+    this.look.copy(bike.pos).addScaledVector(this.up, 1.1);
+    this.camera.lookAt(this.look);
+  }
+
+  updateRide(dt: number, bike: BikeController, track: Track | null) {
+    if (dt <= 0) return;
     const cam = this.camera;
+    const bp = bike.drawPos;
     const sp = Math.abs(bike.speed);
-    const fwd = tmp.set(Math.sin(bike.heading), 0, Math.cos(bike.heading));
-    const k = 1 - Math.exp(-dt * 6);
+    const head = bike.drawHeading;
     let fov = this.fovBase;
-    if (this.mode === 'chase') {
-      const dist = 5.4 + Math.min(sp, 50) * 0.035;
-      const height = 1.9 + Math.min(sp, 50) * 0.008;
-      const desired = tmp2.copy(bike.pos).addScaledVector(fwd, -dist).add(new THREE.Vector3(0, height, 0));
-      if (bike.speed < -0.2) desired.copy(bike.pos).addScaledVector(fwd, -dist * 0.9).setY(bike.pos.y + height);
-      cam.position.lerp(desired, 1 - Math.exp(-dt * (4 + sp * 0.04)));
-      const ground = this.floorAt(cam.position.x, cam.position.z);
-      if (cam.position.y < ground + 0.6) cam.position.y = ground + 0.6;
-      const look = new THREE.Vector3().copy(bike.pos).addScaledVector(fwd, 2.5 + sp * 0.05).add(new THREE.Vector3(0, 1.0, 0));
-      this.lookAt.lerp(look, k * 1.6);
-      cam.lookAt(this.lookAt);
-      this.roll += (bike.lean * 0.25 - this.roll) * k;
+
+    if (this.mode === 'standard' || this.mode === 'close') {
+      const close = this.mode === 'close';
+      const distScale = save.settings.cameraDistance * this.zoom;
+      const dist = (close ? 4.1 : 6.0) * distScale + Math.min(sp, 45) * 0.02;
+      const height = (close ? 1.55 : 2.0) * Math.sqrt(distScale);
+      // yaw follows the bike with gentle lag (faster at speed so corners don't swing wide)
+      const reversing = bike.speed < -0.3;
+      const targetYaw = reversing ? head : head;
+      this.camYaw = dampAngle(this.camYaw, targetYaw, 3.2 + sp * 0.06, dt);
+      const dir = this.v1.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+      const desired = this.v2.copy(bp).addScaledVector(dir, -dist).addScaledVector(this.up, height);
+      // terrain collision: keep the camera (and the line to the bike) above ground
+      this.avoidGround(desired, bp, height);
+      smoothDamp(cam.position, desired, this.vel, 0.09, dt);
+      // look slightly ahead and into the turn
+      const right = this.v3.set(-Math.cos(head), 0, Math.sin(head));
+      const ahead = this.v2.copy(bp).addScaledVector(this.up, close ? 1.05 : 1.15);
+      ahead.addScaledVector(dir, 1.5 + Math.min(sp, 40) * 0.07);
+      ahead.addScaledVector(right, THREE.MathUtils.clamp(-bike.yawRate * Math.min(sp, 35) * 0.28, -3.5, 3.5));
+      smoothDamp(this.look, ahead, this.lookVel, 0.12, dt);
+      cam.lookAt(this.look);
+      this.roll += (bike.lean * 0.12 - this.roll) * (1 - Math.exp(-dt * 4));
       cam.rotateZ(-this.roll);
-      fov += Math.min(sp, 55) * 0.33;
+      fov += Math.min(sp, 50) * 0.16;
     } else if (this.mode === 'first') {
-      const head = new THREE.Vector3();
-      bike.rig.riderSeat.getWorldPosition(head);
-      head.y += 0.82;
-      head.addScaledVector(fwd, 0.15);
-      cam.position.copy(head);
-      const look = head.clone().addScaledVector(fwd, 10);
-      look.y -= 0.9;
+      bike.rig.riderSeat.getWorldPosition(this.v1);
+      const dir = this.v2.set(Math.sin(head), 0, Math.cos(head));
+      cam.position.copy(this.v1).addScaledVector(this.up, 0.82).addScaledVector(dir, 0.18);
+      const look = this.v3.copy(cam.position).addScaledVector(dir, 12);
+      look.y -= 1.1;
       cam.lookAt(look);
-      cam.rotateZ(-bike.lean * 0.85);
-      fov += 6 + Math.min(sp, 55) * 0.2;
+      cam.rotateZ(-bike.lean * 0.75);
+      fov += 6 + Math.min(sp, 50) * 0.12;
     } else if (this.mode === 'cinematic') {
       this.cineTimer -= dt;
-      const d = cam.position.distanceTo(bike.pos);
-      const behind = tmp2.copy(cam.position).sub(bike.pos).dot(fwd) < -8;
-      if (this.cineTimer <= 0 || d > 75 || (behind && d > 30)) {
-        this.cineTimer = 5 + Math.random() * 3;
+      const d = cam.position.distanceTo(bp);
+      if (this.cineTimer <= 0 || d > 80) {
+        this.cineTimer = 6 + Math.random() * 3;
         if (track) {
-          const frac = bike.hint.i / track.count + (18 + sp * 1.4) / track.length;
+          const frac = bike.hint.i / track.count + (20 + sp * 1.6) / track.length;
           const f = track.frameAt(frac);
           const side = Math.random() < 0.5 ? -1 : 1;
-          const lat = side * (track.halfWidth + 3 + Math.random() * 6);
-          this.cinePos.set(f.p.x + f.r.x * lat, f.p.y + 1.2 + Math.random() * 4, f.p.z + f.r.z * lat);
+          const lat = side * (track.halfWidth + 4 + Math.random() * 6);
+          this.cinePos.set(f.p.x + f.r.x * lat, f.p.y + 1.4 + Math.random() * 3.5, f.p.z + f.r.z * lat);
+          const gy = this.floorAt(this.cinePos.x, this.cinePos.z) + 1;
+          if (this.cinePos.y < gy) this.cinePos.y = gy;
         } else {
-          this.cinePos.copy(bike.pos).addScaledVector(fwd, 12).add(new THREE.Vector3((Math.random() - 0.5) * 8, 1.5, 0));
+          const dir = this.v1.set(Math.sin(head), 0, Math.cos(head));
+          this.cinePos.copy(bp).addScaledVector(dir, 12).add(this.v2.set((Math.random() - 0.5) * 8, 1.6, 0));
         }
+        cam.position.copy(this.cinePos);
+        this.look.copy(bp).addScaledVector(this.up, 0.9);
+        this.lookVel.set(0, 0, 0);
       }
-      cam.position.lerp(this.cinePos, 1 - Math.exp(-dt * 20));
-      this.lookAt.lerp(tmp2.copy(bike.pos).add(new THREE.Vector3(0, 0.9, 0)), k * 2);
-      cam.lookAt(this.lookAt);
-      fov = 38 + Math.min(1, d / 60) * -12;
-      fov = Math.max(24, fov);
+      smoothDamp(this.look, this.v1.copy(bp).addScaledVector(this.up, 0.9), this.lookVel, 0.15, dt);
+      cam.lookAt(this.look);
+      fov = Math.max(26, 40 - Math.min(1, d / 60) * 12);
     }
-    // high speed shake
     if (save.settings.cameraShake && this.mode !== 'cinematic') {
-      this.shake = Math.max(0, (sp - 28) / 30) * 0.012 + bike.wallHit * 0.05;
-      cam.position.x += (Math.random() - 0.5) * this.shake;
-      cam.position.y += (Math.random() - 0.5) * this.shake;
+      const s = Math.max(0, (sp - 35) / 40) * 0.006 + bike.wallHit * 0.02;
+      cam.position.x += (Math.random() - 0.5) * s;
+      cam.position.y += (Math.random() - 0.5) * s;
     }
-    cam.fov += (fov - cam.fov) * k;
+    cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 3));
     cam.updateProjectionMatrix();
+  }
+
+  /** Raise the camera if it (or the line from the bike to it) would cut into terrain. */
+  private avoidGround(desired: THREE.Vector3, bp: THREE.Vector3, height: number) {
+    let lift = 0;
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 4;
+      const x = bp.x + (desired.x - bp.x) * t;
+      const z = bp.z + (desired.z - bp.z) * t;
+      const lineY = bp.y + 1 + (desired.y - bp.y - 1) * t;
+      const g = this.floorAt(x, z) + 0.7;
+      if (g > lineY) lift = Math.max(lift, (g - lineY) / t);
+    }
+    desired.y += Math.min(lift, height * 3);
   }
 
   updateOrbit(dt: number) {
     const cam = this.camera;
     this.orbitYaw += this.orbitAuto * dt;
-    const p = tmp.set(
-      Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist,
-      Math.sin(this.orbitPitch) * this.orbitDist,
-      Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist,
-    ).add(this.target);
+    const p = this.v1
+      .set(
+        Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist,
+        Math.sin(this.orbitPitch) * this.orbitDist,
+        Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist,
+      )
+      .add(this.target);
     const floor = this.floorAt(p.x, p.z) + 0.3;
     if (p.y < floor) p.y = floor;
-    cam.position.lerp(p, 1 - Math.exp(-dt * 5));
-    this.lookAt.lerp(this.target, 1 - Math.exp(-dt * 6));
-    cam.lookAt(this.lookAt);
+    smoothDamp(cam.position, p, this.vel, 0.25, dt);
+    smoothDamp(this.look, this.target, this.lookVel, 0.2, dt);
+    cam.lookAt(this.look);
     cam.fov += (this.fovBase - cam.fov) * Math.min(1, dt * 4);
     cam.updateProjectionMatrix();
   }
 
   updateWalk(dt: number, keys: Set<string>) {
     const cam = this.camera;
-    const f = new THREE.Vector3(Math.sin(this.walkYaw), 0, Math.cos(this.walkYaw));
-    const r = new THREE.Vector3(-f.z, 0, f.x);
-    const v = new THREE.Vector3();
+    const f = this.v1.set(Math.sin(this.walkYaw), 0, Math.cos(this.walkYaw));
+    const r = this.v2.set(-f.z, 0, f.x);
+    const v = this.v3.set(0, 0, 0);
     if (keys.has('KeyW') || keys.has('ArrowUp')) v.add(f);
     if (keys.has('KeyS') || keys.has('ArrowDown')) v.sub(f);
     if (keys.has('KeyD') || keys.has('ArrowRight')) v.add(r);
@@ -177,27 +245,24 @@ export class CameraRig {
       this.walkPos.z = THREE.MathUtils.clamp(this.walkPos.z, this.bounds.minZ, this.bounds.maxZ);
     }
     cam.position.lerp(this.walkPos, 1 - Math.exp(-dt * 10));
-    const look = cam.position.clone().add(new THREE.Vector3(Math.sin(this.walkYaw) * Math.cos(this.walkPitch), Math.sin(this.walkPitch), Math.cos(this.walkYaw) * Math.cos(this.walkPitch)));
+    const look = this.v1.copy(cam.position).add(this.v2.set(Math.sin(this.walkYaw) * Math.cos(this.walkPitch), Math.sin(this.walkPitch), Math.cos(this.walkYaw) * Math.cos(this.walkPitch)));
     cam.lookAt(look);
     cam.fov += (70 - cam.fov) * Math.min(1, dt * 4);
     cam.updateProjectionMatrix();
   }
 
   snapOrbit() {
-    const p = new THREE.Vector3(
-      Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist,
-      Math.sin(this.orbitPitch) * this.orbitDist,
-      Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist,
-    ).add(this.target);
+    const p = this.v1
+      .set(
+        Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist,
+        Math.sin(this.orbitPitch) * this.orbitDist,
+        Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist,
+      )
+      .add(this.target);
     this.camera.position.copy(p);
-    this.lookAt.copy(this.target);
+    this.vel.set(0, 0, 0);
+    this.lookVel.set(0, 0, 0);
+    this.look.copy(this.target);
     this.camera.lookAt(this.target);
-  }
-
-  snapBehind(bike: BikeController) {
-    const fwd = new THREE.Vector3(Math.sin(bike.heading), 0, Math.cos(bike.heading));
-    this.camera.position.copy(bike.pos).addScaledVector(fwd, -6).add(new THREE.Vector3(0, 2.2, 0));
-    this.lookAt.copy(bike.pos).add(new THREE.Vector3(0, 1, 0));
-    this.camera.lookAt(this.lookAt);
   }
 }

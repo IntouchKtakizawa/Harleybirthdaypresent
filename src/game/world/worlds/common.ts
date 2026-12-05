@@ -3,7 +3,9 @@ import type { Track } from '../Track';
 import type { TimeOfDay, Weather, Environment } from '../Environment';
 import type { Quality } from '../../save';
 import { roadTexture } from '../textures';
-import { token49, checkpointArch } from '../props';
+import { token49, checkpointArch, ranges, sweepPieces } from '../props';
+import { ChunkBatch } from '../lowpoly/batch';
+import { VC_MAT_DS } from '../../style/lowpoly';
 
 export interface Checkpoint {
   frac: number;
@@ -53,6 +55,10 @@ export interface BuiltWorld {
 }
 
 export const qualityScale = (q: Quality) => (q === 'high' ? 1 : q === 'medium' ? 0.6 : 0.3);
+/** Mirrors Game.ts QUALITY[q].draw (camera.far = draw × 1.2): keep sky dressing inside it. */
+export const DRAW_DISTANCE: Record<Quality, number> = { low: 650, medium: 1000, high: 1700 };
+/** Cloud ring radius / height that stays inside the camera far plane. */
+export const cloudRing = (q: Quality) => ({ radius: DRAW_DISTANCE[q] * 0.8, height: Math.min(380, DRAW_DISTANCE[q] * 0.3) });
 
 export function seeded(seed: number) {
   let s = seed >>> 0;
@@ -62,34 +68,58 @@ export function seeded(seed: number) {
   };
 }
 
-/** Road surface + verges + an earth skirt that hides terrain seams. */
-export function dressRoad(track: Track, kind: 'country' | 'city' | 'highway' | 'coast', verge: { color: string; width: number }, skirtColor = '#3d3a2f') {
+/** Road surface + verges + an earth skirt that hides terrain seams.
+ *  Verges and skirts are vertex-coloured and chunked (one draw call per chunk);
+ *  the road itself is one textured mesh whose material the game tweaks for rain. */
+export function dressRoad(
+  track: Track,
+  kind: 'country' | 'city' | 'highway' | 'coast',
+  verge: { color: string; width: number },
+  skirtColor = '#8a7a5e',
+  opts: { skirtSkip?: (frac: number) => boolean; curb?: string } = {},
+) {
   const g = new THREE.Group();
   const hw = track.halfWidth;
   const tex = roadTexture(kind);
-  const roadMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82, metalness: 0.0 });
+  const roadMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0.0 });
   const road = new THREE.Mesh(track.ribbon(-hw, hw, 0.04, 1 / (hw * 4)), roadMat);
   road.receiveShadow = true;
   road.name = 'road';
   g.add(road);
-  const vMat = new THREE.MeshStandardMaterial({ color: verge.color, roughness: 0.95 });
+  const b = new ChunkBatch(400, VC_MAT_DS, { castShadow: false, name: 'verges' });
+  const cw = opts.curb ? 0.35 : 0;
   for (const s of [-1, 1]) {
-    const a = s * hw;
-    const b = s * (hw + verge.width);
-    const m = new THREE.Mesh(track.ribbon(Math.min(a, b), Math.max(a, b), 0.0, 0.2), vMat);
-    m.receiveShadow = true;
-    g.add(m);
-  }
-  const skirtMat = new THREE.MeshStandardMaterial({ color: skirtColor, roughness: 1, side: THREE.DoubleSide });
-  for (const s of [-1, 1]) {
-    const x0 = s * (hw + verge.width);
-    const prof = [new THREE.Vector2(x0, -0.01), new THREE.Vector2(x0 + s * 5, -3.5)];
+    if (opts.curb) {
+      const prof = [new THREE.Vector2(s * hw, 0.02), new THREE.Vector2(s * hw, 0.12), new THREE.Vector2(s * (hw + cw), 0.12)];
+      if (s < 0) prof.reverse();
+      sweepPieces(b, track, prof, 0, 1, opts.curb);
+    }
+    const prof = [new THREE.Vector2(s * (hw + cw - 0.2), 0.0), new THREE.Vector2(s * (hw + verge.width), 0.0)];
     if (s < 0) prof.reverse();
-    const m = new THREE.Mesh(track.sweep(prof, 0, 1), skirtMat);
-    m.receiveShadow = true;
-    g.add(m);
+    sweepPieces(b, track, prof, 0, 1, verge.color);
   }
+  for (const [a, z] of ranges(0, 1, opts.skirtSkip)) {
+    for (const s of [-1, 1]) {
+      const x0 = s * (hw + verge.width);
+      const prof = [new THREE.Vector2(x0, -0.01), new THREE.Vector2(x0 + s * 5, -3.5)];
+      if (s < 0) prof.reverse();
+      sweepPieces(b, track, prof, a, z, skirtColor);
+    }
+  }
+  g.add(b.build());
   return { group: g, roadMat };
+}
+
+/** Frame + world position at a lateral offset, with a yaw that faces the road. */
+export function frameOn(track: Track, frac: number, lateral: number) {
+  const f = track.frameAt(frac);
+  const x = f.p.x + f.r.x * lateral;
+  const z = f.p.z + f.r.z * lateral;
+  const head = Math.atan2(f.t.x, f.t.z);
+  // yaw θ maps local +Z to (sin θ, 0, cos θ); right r = (-cos head, 0, sin head),
+  // so head + π/2 points +Z along -r: towards the road for objects on the right.
+  const face = head + (lateral > 0 ? Math.PI / 2 : -Math.PI / 2);
+  return { f, x, y: f.p.y, z, head, face };
 }
 
 /** Place golden tokens spread around the loop. */

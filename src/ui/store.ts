@@ -72,6 +72,8 @@ export interface UIState {
   doorOpen: boolean;
   photoFilter: string;
   started: boolean;
+  fps: number;
+  resScale: number;
 }
 
 const initial: UIState = {
@@ -108,6 +110,8 @@ const initial: UIState = {
   doorOpen: false,
   photoFilter: 'none',
   started: false,
+  fps: 0,
+  resScale: 1,
 };
 
 let state: UIState = initial;

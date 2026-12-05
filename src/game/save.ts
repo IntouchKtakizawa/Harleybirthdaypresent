@@ -6,6 +6,7 @@ export type WheelStyle = 'spoke' | 'cast' | 'disc' | 'blade';
 export type ExhaustStyle = 'chrome' | 'black' | 'titanium';
 export type HeadlightStyle = 'classic' | 'led' | 'quad';
 export type Quality = 'low' | 'medium' | 'high';
+export type CamPref = 'standard' | 'close' | 'cinematic' | 'first';
 export type SubLang = 'both' | 'ja' | 'en';
 
 export interface BikeCustom {
@@ -28,6 +29,10 @@ export interface Settings {
   subtitles: SubLang;
   cameraShake: boolean;
   musicOn: boolean;
+  autoQuality: boolean;
+  showFps: boolean;
+  cameraDistance: number; // 0.7 .. 1.5 multiplier
+  camera: CamPref;
 }
 
 export interface SaveData {
@@ -52,14 +57,18 @@ export interface SaveData {
 const KEY = 'harley-birthday-v1';
 
 export const DEFAULT_SETTINGS: Settings = {
-  quality: 'high',
+  quality: 'medium',
   master: 0.9,
   music: 0.6,
   engine: 0.8,
   voice: 1,
   subtitles: 'both',
-  cameraShake: true,
+  cameraShake: false,
   musicOn: true,
+  autoQuality: true,
+  showFps: false,
+  cameraDistance: 1,
+  camera: 'standard',
 };
 
 function fresh(): SaveData {
