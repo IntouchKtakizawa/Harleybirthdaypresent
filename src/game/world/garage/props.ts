@@ -1,4 +1,4 @@
-// Chunky low-poly props for Dad's workshop. Every builder writes into a Kit
+// Chunky low-poly props for the Roadbound garage. Every builder writes into a Kit
 // (static batches); local frames face +Z unless noted, origin on the floor.
 import * as THREE from 'three';
 import { mtx, mountain } from '../../style/lowpoly';
@@ -89,12 +89,12 @@ export function helmet(k: Kit, x: number, y: number, z: number, ry: number, colo
 }
 
 // ── lounge ───────────────────────────────────────────────────────────────────
-export function sofa(k: Kit, x: number, z: number, ry: number, W = 3.8, color: C = GC.coral) {
+/** Sofa, seat facing +Z. `n` = number of seat cushions (2 for a loveseat). */
+export function sofa(k: Kit, x: number, z: number, ry: number, W = 3.8, color: C = GC.coral, n = 3) {
   const D = 1.1;
   k.at(x, 0, z, ry, () => {
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.cyl(0.05, 0.035, 0.1, GC.woodDark, sx * (W / 2 - 0.2), 0.05, sz * (D / 2 - 0.15), 6);
     k.rbox(W, 0.3, D, 0.08, GC.coralDeep, 0, 0.25, 0);
-    const n = 3;
     const cw = (W - 0.72) / n;
     for (let i = 0; i < n; i++) k.rbox(cw - 0.03, 0.22, 0.86, 0.08, color, -((n - 1) / 2) * cw + i * cw, 0.5, 0.1);
     k.rbox(W - 0.1, 0.78, 0.3, 0.12, color, 0, 0.72, -D / 2 + 0.15);
@@ -144,47 +144,182 @@ export function floorLamp(k: Kit, x: number, z: number) {
   });
 }
 
-/**
- * Two-tier birthday cake on a plate at (x,y,z) (y = surface it sits on).
- * Returns candle-flame positions.
- */
-export function cake(k: Kit, x: number, y: number, z: number) {
-  const flames: THREE.Vector3[] = [];
-  k.at(x, y, z, 0, () => {
-    k.cyl(0.44, 0.4, 0.03, GC.cream, 0, 0.015, 0, 14);
-    k.cyl(0.34, 0.34, 0.22, '#ffcbd8', 0, 0.14, 0, 14);
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2;
-      k.ball(0.05, GC.cream, Math.cos(a) * 0.33, 0.245, Math.sin(a) * 0.33, 1, 0.8, 1, 0);
-    }
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + 0.3;
-      k.ball(0.04, '#e8505b', Math.cos(a) * 0.29, 0.28, Math.sin(a) * 0.29, 1, 1, 1, 0);
-    }
-    k.cyl(0.23, 0.23, 0.18, GC.cream, 0, 0.34, 0, 12);
-    for (let i = 0; i < 11; i++) {
-      const a = (i / 11) * Math.PI * 2;
-      k.ball(0.038, GC.mint, Math.cos(a) * 0.225, 0.42, Math.sin(a) * 0.225, 1, 0.8, 1, 0);
-    }
-    const cols = [GC.sky, GC.pink, GC.butter, GC.mint, GC.lilac, GC.coral, GC.sky];
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const cx = i === 6 ? 0 : Math.cos(a) * 0.13;
-      const cz = i === 6 ? 0 : Math.sin(a) * 0.13;
-      k.cyl(0.018, 0.018, 0.15, cols[i], cx, 0.43 + 0.075, cz, 6);
-      flames.push(new THREE.Vector3(x + cx, y + 0.43 + 0.15 + 0.04, z + cz));
-    }
-  });
-  return flames;
+/** Lounge coffee-table clutter in the table's local frame (y = 0 is the table top). */
+export function tableTop(k: Kit) {
+  // touring map spread open, with a route drawn on it
+  k.box(0.74, 0.006, 0.5, '#f4ecd8', -0.38, 0.003, 0.04, 0.14);
+  k.box(0.22, 0.007, 0.16, '#bfe0b0', -0.55, 0.004, 0.12, 0.14);
+  k.box(0.18, 0.007, 0.12, '#a9d3ea', -0.2, 0.004, -0.08, 0.14);
+  k.box(0.42, 0.008, 0.018, GC.coral, -0.4, 0.006, 0.02, 0.7);
+  k.box(0.26, 0.008, 0.018, GC.coral, -0.2, 0.006, -0.1, -0.3);
+  // two mugs
+  for (const [x, z, c] of [
+    [0.12, 0.28, GC.cream],
+    [-0.72, -0.3, GC.sky],
+  ] as [number, number, C][]) {
+    k.cyl(0.05, 0.045, 0.1, c, x, 0.05, z, 8);
+    k.cyl(0.042, 0.042, 0.005, '#6b4a3a', x, 0.098, z, 8);
+    k.torus(0.03, 0.01, c, x + 0.055, 0.05, z, 0, 0, 0, 6);
+  }
+  // open-face helmet + riding gloves
+  helmet(k, 0.52, 0, -0.08, -0.7, GC.sky, GC.cream);
+  for (const [x, a] of [
+    [0.08, 0.3],
+    [0.24, -0.2],
+  ])
+    k.rbox(0.12, 0.04, 0.2, 0.02, '#6b4a3a', x, 0.02, -0.26, a);
+  // keys on a ring
+  k.torus(0.025, 0.006, GC.steel, 0.38, 0.01, 0.3, Math.PI / 2);
+  k.box(0.02, 0.008, 0.07, GC.steel, 0.38, 0.01, 0.36, 0.2);
 }
 
-/** Present body + ribbon bands (lid/bow are animated separately). */
-export function presentBody(k: Kit, x: number, z: number, s: number, h: number, body: C, ribbon: C, ry = 0) {
-  k.at(x, 0, z, ry, () => {
-    k.box(s, h, s, body, 0, h / 2, 0);
-    k.box(s * 1.01, h, 0.14 * s, ribbon, 0, h / 2, 0);
-    k.box(0.14 * s, h, s * 1.01, ribbon, 0, h / 2, 0);
+/** Two flat tyres with a round wooden top: a garage side table. Top surface at y = 0.52. */
+export function tyreTable(k: Kit, x: number, z: number) {
+  k.at(x, 0, z, 0.4, () => {
+    tireStack(k, 2);
+    k.cyl(0.44, 0.44, 0.05, GC.woodLight, 0, 0.495, 0, 12);
+    k.cyl(0.05, 0.045, 0.1, GC.butter, 0.18, 0.57, 0.12, 8);
+    k.box(0.3, 0.03, 0.22, GC.pink, -0.12, 0.535, 0.1, 0.4);
+    k.box(0.28, 0.03, 0.2, GC.sky, -0.1, 0.565, 0.08, 0.1);
+    pottedPlant(k, 0.0, 0.52, -0.2, 0.5, 61);
   });
+}
+
+/** A spare tyre leaning back against a wall (wall on its +Z side). */
+export function spareTyre(k: Kit, x: number, z: number, lean = 0.16) {
+  const y = 0.44 * Math.cos(lean);
+  k.torus(0.32, 0.12, GC.rubber, x, y, z, lean, 0, 0, 12);
+  k.cyl(0.2, 0.2, 0.05, GC.steel, x, y, z, 10, 0, Math.PI / 2 + lean);
+  k.cyl(0.06, 0.06, 0.08, GC.steelDark, x, y, z, 8, 0, Math.PI / 2 + lean);
+}
+
+/**
+ * Engine stand on casters with a chunky, unbranded air-cooled V-twin on it.
+ * Origin on the floor; crank axis along X, cylinders lean towards ±Z.
+ */
+export function engineStand(k: Kit) {
+  // base: two rails + cross bar on four casters
+  for (const sx of [-1, 1]) {
+    k.box(0.07, 0.06, 0.9, GC.coralDeep, sx * 0.3, 0.12, 0);
+    for (const sz of [-1, 1]) {
+      k.cyl(0.045, 0.045, 0.04, GC.rubber, sx * 0.3, 0.045, sz * 0.4, 8, 0, 0, Math.PI / 2);
+      k.box(0.05, 0.05, 0.05, GC.steelDark, sx * 0.3, 0.09, sz * 0.4);
+    }
+  }
+  k.box(0.67, 0.06, 0.08, GC.coralDeep, 0, 0.12, 0);
+  // post + mounting head
+  k.box(0.09, 0.56, 0.09, GC.coral, 0, 0.42, 0);
+  k.box(0.34, 0.05, 0.3, GC.steelDark, 0, 0.72, 0);
+  // crankcase + side covers
+  const alu = '#b9bcc4';
+  k.rbox(0.42, 0.3, 0.52, 0.06, alu, 0, 0.89, 0);
+  k.cyl(0.19, 0.19, 0.07, GC.steel, -0.24, 0.88, 0.05, 14, 0, 0, Math.PI / 2); // primary cover
+  k.rbox(0.06, 0.2, 0.26, 0.03, GC.steel, 0.23, 0.9, -0.06); // cam cover
+  k.cyl(0.05, 0.05, 0.12, GC.steelDark, 0.0, 0.8, 0.3, 8, 0, Math.PI / 2); // oil filter
+  // two finned cylinders in a V
+  const base = new THREE.Vector3(0, 1.0, 0);
+  for (const s of [-1, 1]) {
+    const a = s * 0.42;
+    const dir = new THREE.Vector3(0, Math.cos(a), Math.sin(a));
+    const at = (t: number) => base.clone().addScaledVector(dir, t);
+    let p = at(0.2);
+    k.cyl(0.11, 0.11, 0.36, '#5d5a66', p.x, p.y, p.z, 10, 0, a);
+    for (let i = 0; i < 6; i++) {
+      p = at(0.06 + i * 0.055);
+      k.cyl(0.155, 0.155, 0.018, '#6c6976', p.x, p.y, p.z, 10, 0, a);
+    }
+    p = at(0.42);
+    k.rbox(0.3, 0.12, 0.28, 0.03, alu, p.x, p.y, p.z, 0, a);
+    p = at(0.505);
+    k.rbox(0.26, 0.06, 0.22, 0.025, GC.steel, p.x, p.y, p.z, 0, a);
+    // pushrod tube (right side) and a short exhaust stub (left side)
+    k.rod(new THREE.Vector3(0.13, 1.0, s * 0.05), at(0.38).add(new THREE.Vector3(0.13, 0, 0)), 0.018, GC.steel);
+    const ex = at(0.36).add(new THREE.Vector3(-0.14, 0, 0));
+    k.rod(ex, ex.clone().add(new THREE.Vector3(-0.06, -0.12, s * 0.16)), 0.035, '#4a4650');
+  }
+  // round air cleaner on the right, between the cylinders
+  k.cyl(0.16, 0.16, 0.07, GC.steel, 0.2, 1.24, 0, 14, 0, 0, Math.PI / 2);
+  k.cyl(0.06, 0.06, 0.075, GC.mintDeep, 0.21, 1.24, 0, 8, 0, 0, Math.PI / 2);
+  // drip tray + a little oil stain
+  k.box(0.5, 0.025, 0.42, '#6e6c7a', 0.05, 0.0125, 0.0);
+  k.floorQuad(0.34, 0.24, '#7a5b46', 0.0, 0.026, 0.02, 0.3);
+}
+
+/** Metal parts rack against a wall: back at local z = 0, room side +Z, width W along X. */
+export function partsRack(k: Kit, W = 2.2) {
+  const D = 0.5;
+  const H = 2.1;
+  for (const sx of [-1, 1]) for (const z of [0.04, D - 0.04]) k.box(0.05, H, 0.05, GC.steelDark, sx * (W / 2 - 0.03), H / 2, z);
+  const ys = [0.14, 0.78, 1.4, 2.02];
+  for (const y of ys) {
+    k.box(W, 0.035, D, '#a3a8b2', 0, y, D / 2);
+    k.box(W, 0.05, 0.02, GC.steelDark, 0, y, D - 0.01);
+  }
+  const top = (i: number) => ys[i] + 0.0175;
+  // bottom: battery, jerry can, coiled inner tube
+  k.rbox(0.36, 0.24, 0.22, 0.03, GC.ink, -W / 2 + 0.35, top(0) + 0.12, D / 2);
+  k.cyl(0.025, 0.025, 0.04, '#e05a4f', -W / 2 + 0.25, top(0) + 0.26, D / 2, 6);
+  k.cyl(0.025, 0.025, 0.04, GC.steelDark, -W / 2 + 0.45, top(0) + 0.26, D / 2, 6);
+  k.rbox(0.3, 0.42, 0.2, 0.04, '#e05a4f', 0.05, top(0) + 0.21, D / 2);
+  k.box(0.08, 0.06, 0.05, GC.ink, 0.12, top(0) + 0.45, D / 2);
+  k.torus(0.19, 0.05, GC.rubber, W / 2 - 0.35, top(0) + 0.05, D / 2, Math.PI / 2);
+  // second shelf: cardboard parts boxes with tape strips
+  const cardboard = ['#d8b48a', '#cfa77a', '#e0c09a'];
+  (
+    [
+      [-0.7, 0.44, 0.34, 0.36],
+      [-0.2, 0.4, 0.26, 0.34],
+      [0.25, 0.36, 0.3, 0.4],
+      [0.7, 0.42, 0.22, 0.32],
+    ] as [number, number, number, number][]
+  ).forEach(([x, w, h, d], i) => {
+    const ry = (i - 1.5) * 0.05;
+    k.box(w, h, d, cardboard[i % 3], x, top(1) + h / 2, D / 2, ry);
+    k.box(w * 0.9, 0.012, 0.06, '#c49a6c', x, top(1) + h + 0.006, D / 2, ry);
+  });
+  // third shelf: coloured parts bins, spray cans, a chrome headlight
+  [GC.coral, GC.mint, GC.butter, GC.sky].forEach((c, i) => {
+    const x = -W / 2 + 0.25 + i * 0.32;
+    k.rbox(0.28, 0.18, 0.4, 0.03, c, x, top(2) + 0.09, D / 2);
+    k.ball(0.04, GC.steel, x - 0.05, top(2) + 0.19, D / 2 + 0.05, 1, 0.6, 1, 0);
+  });
+  for (const [x, c] of [
+    [0.45, GC.coral],
+    [0.56, GC.mintDeep],
+  ] as [number, C][]) {
+    k.cyl(0.04, 0.04, 0.2, c, x, top(2) + 0.1, D / 2, 8);
+    k.cyl(0.03, 0.03, 0.04, GC.ink, x, top(2) + 0.22, D / 2, 6);
+  }
+  k.cyl(0.12, 0.09, 0.14, GC.steel, W / 2 - 0.25, top(2) + 0.13, D / 2, 10, 0, Math.PI / 2);
+  k.cyl(0.11, 0.11, 0.01, GC.cream, W / 2 - 0.25, top(2) + 0.13, D / 2 + 0.075, 10, 0, Math.PI / 2);
+  // top: helmet box, coiled chain, a spare chrome mirror
+  k.box(0.46, 0.34, 0.38, GC.cream, -0.6, top(3) + 0.17, D / 2, 0.08);
+  k.box(0.46, 0.06, 0.39, GC.coral, -0.6, top(3) + 0.25, D / 2, 0.08);
+  k.torus(0.13, 0.025, GC.steelDark, 0.1, top(3) + 0.025, D / 2, Math.PI / 2, 0, 0, 10);
+  k.torus(0.09, 0.022, GC.steelDark, 0.12, top(3) + 0.07, D / 2, Math.PI / 2, 0, 0, 10);
+  k.cyl(0.012, 0.012, 0.3, GC.steel, 0.65, top(3) + 0.15, D / 2, 6, 0, 0, 0.3);
+  k.cyl(0.08, 0.08, 0.02, GC.steel, 0.6, top(3) + 0.3, D / 2, 10, 0, Math.PI / 2);
+}
+
+/** Wooden crate of oil cans with a funnel and a can on its side. Origin on the floor. */
+export function oilCrate(k: Kit) {
+  k.box(0.72, 0.32, 0.46, GC.woodLight, 0, 0.16, 0);
+  for (const y of [0.07, 0.25]) for (const z of [-0.235, 0.235]) k.box(0.74, 0.05, 0.02, GC.wood, 0, y, z);
+  const cans: [number, number, C][] = [
+    [-0.22, -0.09, GC.mintDeep],
+    [0.0, -0.1, GC.coral],
+    [0.22, -0.07, GC.butter],
+    [-0.12, 0.11, GC.sky],
+    [0.12, 0.1, GC.mintDeep],
+  ];
+  for (const [x, z, c] of cans) {
+    k.cyl(0.075, 0.075, 0.24, c, x, 0.44, z, 10);
+    k.cyl(0.077, 0.077, 0.06, GC.cream, x, 0.44, z, 10);
+    k.cyl(0.025, 0.025, 0.03, GC.ink, x + 0.03, 0.575, z, 6);
+  }
+  k.cyl(0.06, 0.06, 0.18, '#e05a4f', 0.5, 0.06, 0.12, 10, 0.4, 0, Math.PI / 2);
+  k.cone(0.08, 0.12, GC.butter, -0.5, 0.06, 0.12, 8, 0, Math.PI);
+  k.box(0.26, 0.02, 0.2, GC.pink, -0.46, 0.01, -0.16, 0.5);
 }
 
 /** Retro radio, local origin at the base, facing +Z. */

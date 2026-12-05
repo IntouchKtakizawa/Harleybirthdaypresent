@@ -1,14 +1,12 @@
 // Low-poly scenery kit: painted templates for trees, rocks, houses, shrines,
-// lanterns, birthday bunting, presents and balloons, plus clouds and a ring of
+// lanterns and festival bunting, plus clouds and a ring of
 // faceted mountains. Everything here is meant to be stamped into a
 // `ChunkBatch` (one draw call per chunk) or used as an InstancedMesh template.
 import * as THREE from 'three';
-import { PALETTE, blob, jitter, mountain, col, GLOW_MAT, VC_MAT, type PaletteKey } from '../../style/lowpoly';
+import { blob, jitter, mountain, col, GLOW_MAT, VC_MAT, type PaletteKey } from '../../style/lowpoly';
 import { ChunkBatch, M, part, tpl, tplGeometry, type Tpl } from './batch';
-import type { SignAtlas } from './signs';
 
 type C = THREE.ColorRepresentation | PaletteKey;
-const P = PALETTE;
 
 // ── Geometry shorthands ──────────────────────────────────────────────────────
 export const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
@@ -372,29 +370,8 @@ export function carTpls(color: C, taxi = false) {
   return { body: tpl(p), glow: tpl(g) };
 }
 
-// ── Birthday things ──────────────────────────────────────────────────────────
+// ── Festival decorations ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const PARTY: C[] = ['balloonPink', 'balloonBlue', 'balloonYellow', 'balloonMint', 'maple', 'neonPurple'];
-
-/** Wrapped present template (unit ~1 m), ribbon + bow. Origin at bottom centre. */
-export function presentTpl(paper: C, ribbon: C, w = 1, h = 0.8, d = 1): Tpl {
-  const p: THREE.BufferGeometry[] = [];
-  p.push(part(box(w, h, d), paper, M(0, h / 2, 0)));
-  p.push(part(box(w * 1.06, h * 0.18, d * 1.06), paper, M(0, h - h * 0.09, 0, 0, 1, 1, 1)));
-  p.push(part(box(w * 1.08, h * 1.02, d * 0.16), ribbon, M(0, h / 2, 0)));
-  p.push(part(box(w * 0.16, h * 1.02, d * 1.08), ribbon, M(0, h / 2, 0)));
-  for (const s of [-1, 1]) p.push(part(new THREE.TorusGeometry(w * 0.16, w * 0.06, 4, 6), ribbon, M(s * w * 0.15, h + w * 0.12, 0, 0, 1, 1, 1, 0, s * 0.5)));
-  p.push(part(ico(w * 0.08, 0), ribbon, M(0, h + w * 0.04, 0)));
-  return tpl(p);
-}
-
-/** Balloon on a string (template, origin at the string end on the ground). */
-export function balloonTpl(color: C, height = 3): Tpl {
-  return tpl([
-    part(cyl(0.012, 0.012, height, 3), 'white', M(0, height / 2, 0)),
-    part(blob(0.42, 1, 7, 0.04), color, M(0, height + 0.42, 0, 0, 1, 1.2, 1)),
-    part(cone(0.08, 0.12, 4), color, M(0, height + 0.02, 0)),
-  ]);
-}
 
 /**
  * Bunting across the road between two poles (local X from -span/2..span/2),
@@ -423,27 +400,6 @@ export function addBunting(b: ChunkBatch, m: THREE.Matrix4, span: number, height
     px = x;
     py = y;
   }
-}
-
-/**
- * Birthday gate across the road: two poles, a top beam with a hanging
- * "HAPPY 49th BIRTHDAY, DAD" banner and a sagging line of bunting below.
- * `m` is at road centre with local X across the road.
- */
-export function birthdayGate(lit: ChunkBatch, atlas: SignAtlas, m: THREE.Matrix4, span: number, rnd: () => number, text = 'HAPPY 49th BIRTHDAY, DAD') {
-  const top = 7.6;
-  const p: THREE.BufferGeometry[] = [];
-  for (const s of [-1, 1]) {
-    p.push(part(cyl(0.14, 0.18, top, 6), 'cream', M((s * span) / 2, top / 2, 0)));
-    for (let k = 0; k < 4; k++) p.push(part(cyl(0.16, 0.16, 0.28, 6), k % 2 ? 'balloonPink' : 'balloonBlue', M((s * span) / 2, 1 + k * 1.6, 0)));
-    p.push(part(ico(0.3, 0), 'gold', M((s * span) / 2, top + 0.2, 0)));
-  }
-  p.push(part(box(span, 0.18, 0.18), 'cream', M(0, top - 0.25, 0)));
-  for (const s of [-1, 1]) p.push(part(box(0.04, 0.5, 0.04), 'white', M(s * 3.2, top - 0.6, 0)));
-  lit.add(tpl(p), m);
-  addBunting(lit, m, span, 5.4, 0.8, false, rnd);
-  const r = atlas.text(text, '#e2553e', '#fff6e3', { border: '#ffd866' });
-  atlas.quad(r, m.clone().multiply(M(0, top - 1.65, 0)), 7.2, 7.2 / r.aspect, false, true);
 }
 
 /** String of light bulbs (glow batch) following a sagging line. */

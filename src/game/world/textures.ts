@@ -182,7 +182,7 @@ export function gradientTexture(stops: [number, string][]) {
 
 export { rng };
 
-/** Square glowing numeral (used for the big "49" at the Birthday Point). */
+/** Square glowing numeral texture. */
 export function numeralTexture(text: string, color: string) {
   const key = `num-${text}-${color}`;
   if (cache.has(key)) return cache.get(key)!;

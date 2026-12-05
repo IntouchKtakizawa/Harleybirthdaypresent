@@ -1,61 +1,69 @@
-# Status — what works, what is simplified, what remains
+# Roadbound — status
 
-Last updated: 2026-12-05.
+Last updated: 2026-12-05 (Roadbound overhaul).
 
-## Complete and tested
+Roadbound replaces the "Harley Birthday" gift build (still live on GitHub Pages until a deploy is approved).
+"Verified" below means checked with scripted tests in the dev harness (`harness.html`, simulated frames —
+the test browser pane is hidden, so nothing here is a live-FPS or by-ear judgement).
 
-- Boot → main menu (6 options) → garage → ride out of the garage → world, with loading screens.
-- Garage showroom (orbit, bay switching, spec panel), walk mode, customisation (saved in localStorage), garage radio with DJ lines and the Miyako Rentacar sponsor easter egg.
-- Riding physics tested with an autopilot at up to ~190 km/h on Kyoto's curves: stays on the road, leans up to ~36°, no wall contact, correct gear changes.
-- All four worlds load in about 4–6 s; steady-state render cost on an M1 Pro at 1024×768 is ~2–9 ms per frame.
-- Birthday Journey: all five chapters were played through end to end with an autopilot: Chapter 1 (garage ride-out), Chapter 2 (4 Kyoto markers), Chapter 3 (4 Tokyo markers in ~60 s, no traffic bumps), Chapter 4 (3 coast stops in ~50 s, Continue loads Chapter 5), Chapter 5 (stop near the Birthday Point → finale with the exact final message, catchphrase, fireworks and the 49 Special reward).
-- Japanese voice check: Higgsfield chapter cards transcribe as Japanese ("Hajimete no hashiri", "Kyoto no Michi"…); the loanword チャプター sounds close to English "chapter".
-- Not verified by ear: engine sound, music/voice balance and real-time feel (the test browser was hidden, so play-testing used simulated frames). Please play five minutes with sound on, and once in Safari.
-- 33 Japanese voice lines with subtitles (JA / EN / both), music ducking under voices.
-- Seven original instrumental tracks (transcription check confirmed no vocals).
+## Checklist
 
-## Performance overhaul (2026-12-05, afternoon)
+| Brief section | Implemented | Verified by script | Not verified / notes |
+|---|---|---|---|
+| 1 Remove birthday content | Story, chapters, finale, presents, birthday achievements, birthday voice lines (20 files deleted), garage cake/presents/balloons/banner/"49" neon, DAD-49 plate → RB-001, "49 Special" → Golden Road Special | grep of src | Kept on purpose (tell me to remove): "sabaiii da neeee" on the garage chalkboard, the Miyako Rentacar shop + radio sponsor line |
+| 2 Handling | Arcade / Simulation presets, steering sensitivity, expo curve, faster arcade lean response, low-speed kinematic steering, grip limit (runs wide instead of turning by magic), camera corner assist, keyboard + gamepad | 0–100 km/h 6.2 s, 100–0 2.8 s / 38 m; autopilot lap with margin: 0 crashes | Feel by hand |
+| 3 Manual gearbox | Torque curve × gear ratio drivetrain shared by auto and manual; N, 1–6, R when stopped; shift cooldown; clutch (Left Shift) with optional clutch assist; stall without assist; rev limiter cuts drive; gear-dependent engine braking | Held in 1st: caps at 60 km/h; shift at 5000 rpm: 0–100 6.3 s; short-shift at 3000: 9.1 s; launch rpm ~2700 | — |
+| 4 Engine audio | New synth (see audio report in code: EngineSynth, Sfx, Ambience), separate motorcycle / music / effects / voice volumes, master limiter, instant horn | Offline renders: +4–6 dB louder overall, peak −0.7 dBFS with everything on | Not listened to |
+| 5 Crashes | Knocks (wobble, scrape), lowside / highside crash sim (bike slides on its side, rider tumbles), respects rails/colliders, damage (tint, bent bars, flicker, smoke), respawn, Backspace reset, pause-menu reset | Rail 90 km/h 40°: lowside, rider never below ground, respawn on lane in 7 s; car head-on: highside; 25 km/h glance: no crash | — |
+| 6 Walking | Dismount/mount animations, third-person walker (sprint, jump, step-up, slopes), follow camera with wall pull-in, parked bike on side stand, bike recovery fallback | 10 mount/dismount cycles OK; wall stops walker at its surface; door entry hides roof | — |
+| 7 Interactive world | Petrol pumps, café/store counters (snacks with buffs), vending machines, workshops, benches (save + time skip), NPC talk, notice boards, shrine bell, telescopes, deliveries | Delivery pickup → drop-off reward; café menu; vending; NPC dialogue | — |
+| 8 Maps | 8 compact maps (2.2–3.1 km loops, 11–17 named places, 6–9 activities, 6 charms, 10–21 NPCs each), lazy-loaded as separate chunks | All 8: load 0.4–0.7 s, full autopilot lap completes, 9–15 places discovered by riding alone | Each map ridden only by autopilot |
+| 9 Completion % | 40/25/20/15 split, per map, persistent | 61 % before = after reload | — |
+| 11 Gameplay loop | Cash, activities (time trials, slaloms, photos, deliveries), charms, upgrades, bikes for sale, map unlocks by completion points, 100 % rewards | Trial: bronze ¥350; slalom bronze/silver; photo; charm pickup | — |
+| 10 Environments | Distinct palettes/terrain/landmarks per map, animated details (water, steam, mill wheel, tram, turbines, deer, neon screen), day/night + weather, per-map ambience | Screenshots of each map | Art judged only from screenshots |
+| 12 Garage & upgrades | 6 upgrade lines × 3 levels, bike purchases, repairs, paint (map rewards add paints), in-world workshops + pause → garage | Purchase/upgrade functions; prices in Upgrades.ts | — |
+| 13 NPCs & traffic | Instanced NPC crowd (8 draw calls total), walkers on paths, talk + face the player, react to the horn; instanced traffic (2 draw calls) driving on the left, yielding; density by time of day / rain | Traffic + crowd run in all map checks | — |
+| 14 UI | Title, main menu (Continue/New/Maps/Garage/Settings/Controls/Credits), map select with unlocks, garage tabs, HUD (speedo, tach, gear A/M, fuel, damage, minimap, MAP EXPLORED, objective, prompts), pause, map overview, workshop/café, dialogs, photo mode, controls tables; keyboard/mouse/gamepad menu navigation | Rendered at 1280×800 and 1470×956 | Gamepad not tested with a real pad |
+| 15 Performance | See table | Measured | Live FPS on a MacBook Air not measured |
 
-Measured in Chrome on an M1 Pro (the target MacBook Air M2 has roughly half the GPU), page size 1470×956 (MacBook Air window), render time = submit + `gl.finish`, median of 9 frames, after riding 4 s. The browser pane was hidden, so these are GPU/CPU render costs, not live FPS.
+## Performance (Medium, 1024×768 window, M1 Pro, median render time incl. `gl.finish`, 4 points per loop)
 
-| Scene | Before: draw calls | After | Before: triangles | After | Before: lights | After | Before: ms @ DPR 1.6 | After |
-|---|---|---|---|---|---|---|---|---|
-| Garage | 410 | 110–190 (camera dependent) | 244k | 135–175k | 14 | 4 | 7.5 | 3.6–4.0 |
-| Kyoto | 501 | 91 | 492k | 272k | 10 | 3 | 6.9 | 3.7 |
-| Tokyo | 329 | 81 | 148k | 290k | 10 | 3 | 6.5 | 4.3 |
-| Coast | 210 | 78 | 440k | 147k | 10 | 3 | 6.1 | 3.5 |
-| Highway | 662 | 76 | 813k | 135k | 10 | 3 | 6.1 (at 1024×768) | 3.9 |
+| Map | Loop | Load | Draw calls | Triangles | ms |
+|---|---|---|---|---|---|
+| Mountain Pass | 2.7 km | 0.4 s | 62–89 | 132–212k | 1.3–2.4 |
+| Japanese Countryside | 2.6 km | 0.7 s | 65–77 | 127–164k | 2.0–2.7 |
+| Coastal Town | 2.6 km | 0.7 s | 69–83 | 131–188k | 1.4–1.9 |
+| Neon City | 2.2 km | 0.5 s | 62–79 | 104–180k | 1.5–1.7 |
+| Lakeside Village | 2.5 km | 0.4 s | 69–78 | 152–162k | 1.5–2.9 |
+| Forest Retreat | 2.5 km | 0.6 s | 68–87 | 152–260k | 2.3–2.6 |
+| Desert Highway | 3.1 km | 0.7 s | 73–88 | 108–124k | 2.5–3.0 |
+| Rainy City | 2.2 km | 0.5 s | 61–83 | 99–141k | 1.5–1.9 |
 
-World loading: 2.5–5.4 s before → 0.5–1.1 s after (same method). JS heap returns to ~85 MB after switching worlds repeatedly (no growth found).
+Graphics presets on the two heaviest maps (same method; High's window shrank under automatic resolution):
 
-What changed:
-- Low-poly scenery baked into vertex-coloured, chunked batches (one draw call per chunk) and instanced meshes; distance culling every 0.25 s; linear fog matched to the draw distance.
-- Lights per world cut from 10 to 3 (sun, hemisphere, headlight). No point lights for street lamps (glowing materials instead).
-- No MeshPhysicalMaterial, no large transparent planes; cheap gradient sky shader.
-- Post-processing only on High (half-resolution bloom) or when a photo filter is used. Medium/Low render directly.
-- Graphics presets (Low/Medium/High) control resolution cap, shadow map size, draw distance and bloom. Automatic performance mode lowers the render resolution (down to 55%) when frame times exceed the target and raises it again with headroom. Optional FPS counter.
-- Removed CSS `backdrop-filter: blur` from the HUD and menus (it re-blurs the live WebGL canvas every frame — a known cost on integrated GPUs); kept only on the pause screen.
-- HUD state updates at 10 Hz, mini-map at 20 Hz; paused game redraws at ¼ rate; no per-frame allocations in the camera.
-- A newer world load cancels an older one (prevents stacked worlds).
+| Preset · map | Draw calls | Triangles | ms |
+|---|---|---|---|
+| Low · Forest | 68–85 | 110–165k | 1.4–1.7 |
+| Low · Countryside | 64–76 | 100–137k | 1.2–1.5 |
+| High · Forest | 84–102 | 216–407k | 2.3–2.7 |
+| High · Countryside | 81–94 | 154–211k | 2.2–2.8 |
 
-Handling (fixed 120 Hz step, interpolated rendering): 0–100 km/h in 6.45 s (Street Cruiser), top 180 km/h, 100→0 full braking 2.8 s, lean builds smoothly to ~34° over 1.5 s and returns upright in ~1.5 s, same inputs at 30/60/144 FPS end within ~1.3 m after 8 s.
+Memory: all 8 maps loaded and unloaded twice (16 loads, back to the menu each time): GPU geometries flat at 78
+and textures flat at 19 after fixing two leaks (map textures and the per-map sun shadow map); JS heap ends
+around 105 MB with no upward trend.
 
-## Deliberately simplified
+Production build (`npm run build`, served on :5194 with a fresh save): New Game → Mountain Pass with the
+engine off and the tutorial hint, R starts it, map chunk loads from the real base path, no console errors.
+Audio context starts on the first click and runs through riding, horn, walking and map changes without errors.
 
-- **Motorcycles are original procedural designs**, not licensed Harley-Davidson models (none are legally available for this use). They are built from real 3D geometry, but they are stylised rather than scanned replicas. A chunky low-poly rider sits on the bike while riding (hidden in first-person view).
-- **Roads are closed loops with guardrails/curbs.** You cannot ride off-road; hitting a barrier scrapes speed off and turns you back to the road. This keeps the bike from falling, floating or clipping.
-- **The Endless Highway is a 17 km loop**, not infinite generation.
-- **Art style** is intentionally stylised low-poly (pastel palette, flat shading) for charm and speed.
-- **Tokyo traffic** follows its lanes, slows down and queues behind the bike, and gives one soft bump if you ride into a car.
-- **No Rapier physics engine**: a custom arcade model is used instead (more stable for this kind of game).
-- **Photo mode** saves a PNG of the 3D view without the HUD.
+Before this overhaul (same method but a 1470×956 window at DPR 1.6, so ms are not directly comparable):
+Kyoto 91 calls / 272k triangles / 3.7 ms; Highway (17 km) 76 calls / 135k / 3.9 ms; loads 0.5–1.1 s.
+Draw calls and triangles are at or below the old worlds; the old Highway loop went from 17 km to the 3.1 km Desert Highway.
 
-## For Kenta to check
+## Known limits
 
-- `narr_finale` is a Japanese narrator line written for this game and signed "息子のケンタより、心をこめて" (from your son Kenta, with love). It is a draft — change the text in `src/data/voiceScript.ts` and replace `public/audio/voice/narr_finale.mp3`, or delete the line, if you want different words.
-
-## Ideas for later
-
-- More bikes per family, more decorations in the garage.
-- Real photos from the family (the brief asked not to invent memories, so none are included).
-- Kenta can re-record or edit any voice line: change `src/data/voiceScript.ts` and replace `public/audio/voice/<id>.mp3`.
+- Nothing was play-tested by a person, heard, or measured as live FPS: the automated browser pane was hidden.
+- Simulation handling is deliberately harder; the test autopilot (tuned for arcade) clips rails with it.
+- The rain-city tram has no collider (the bike can't reach its lane; a walker can pass through it).
+- Subtitles can't be switched off (Japanese / English / both).
+- One road loop per map: the 25 % road share completes after one full lap.

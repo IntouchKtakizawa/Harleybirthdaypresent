@@ -538,7 +538,7 @@ export function plateTexture(text: string) {
   ctx.fillStyle = '#8c1218';
   ctx.font = 'bold 18px "Barlow Condensed", Arial';
   ctx.textAlign = 'center';
-  ctx.fillText('KYOTO · 49', 128, 32);
+  ctx.fillText('ROADBOUND', 128, 32);
   ctx.fillStyle = '#121212';
   ctx.font = '900 62px "Barlow Condensed", Arial Black, Arial';
   ctx.fillText(text.slice(0, 8).toUpperCase(), 128, 98);
@@ -548,9 +548,9 @@ export function plateTexture(text: string) {
   return t;
 }
 
-// ── "49" badge: two seven-segment digits on a gold disc ─────────────────────
-const SEG: Record<string, string> = { '4': 'fgbc', '9': 'abcdfg' };
-function badge49(add: (surf: Surf, g: THREE.BufferGeometry, m?: THREE.Matrix4, o?: AddOpts) => void, center: V3, outDir: V3, size = 1) {
+// ── "rb" badge: two seven-segment letters on a gold disc ─────────────────────
+const SEG: Record<string, string> = { r: 'eg', b: 'cdefg' };
+function badgeRB(add: (surf: Surf, g: THREE.BufferGeometry, m?: THREE.Matrix4, o?: AddOpts) => void, center: V3, outDir: V3, size = 1) {
   const r = 0.055 * size;
   const o = outDir.clone().normalize();
   add('gold', cyl(r, r, 0.014 * size, 10), alongY(center, o));
@@ -570,7 +570,7 @@ function badge49(add: (surf: Surf, g: THREE.BufferGeometry, m?: THREE.Matrix4, o
     f: [-dw / 2, dh / 4, false],
     g: [0, 0, true],
   };
-  ['4', '9'].forEach((digit, k) => {
+  ['r', 'b'].forEach((digit, k) => {
     const du = (k === 0 ? -1 : 1) * dw * 0.85;
     for (const sg of SEG[digit]) {
       const [u, w, horiz] = segPos[sg];
@@ -589,6 +589,8 @@ export interface BikeRig {
   rearWheel: THREE.Group;
   frontSusp: THREE.Group; // slides along fork axis
   headlightMat: THREE.MeshStandardMaterial;
+  /** The bike's main vertex-coloured material (tinted by damage / dirt). */
+  atlasMat: THREE.MeshStandardMaterial;
   drlMat: THREE.MeshStandardMaterial;
   brakeMat: THREE.MeshStandardMaterial;
   indLeftMat: THREE.MeshStandardMaterial;
@@ -626,7 +628,7 @@ export function buildBike(spec: BikeSpec, c: BikeCustom): BikeRig {
   const brakeMat = new THREE.MeshStandardMaterial({ color: '#5a0606', emissive: new THREE.Color('#ff2a1a'), emissiveIntensity: 0.6, roughness: 0.3, flatShading: true });
   const indLeftMat = new THREE.MeshStandardMaterial({ color: '#7a4300', emissive: new THREE.Color('#ffa020'), emissiveIntensity: 0, roughness: 0.3, flatShading: true });
   const indRightMat = indLeftMat.clone();
-  const plateTex = plateTexture(c.plate || 'DAD-49');
+  const plateTex = plateTexture(c.plate || 'RB-001');
   const plateMat = new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.5, metalness: 0.1 });
   const ownedGeo: THREE.BufferGeometry[] = [];
   const ownedMat: THREE.Material[] = [atlas, glassMat, headlightMat, drlMat, brakeMat, indLeftMat, indRightMat, plateMat];
@@ -820,10 +822,10 @@ export function buildBike(spec: BikeSpec, c: BikeCustom): BikeRig {
   } else {
     B.add('chrome', cyl(0.032, 0.034, 0.02, 8), M(0.05, tankTop.y - 0.005, tankZ + 0.06));
   }
-  // tank emblems (plain chrome flash, or the gold "49" on the special)
+  // tank emblems (plain chrome flash, or the gold badge on the special)
   for (const s of [-1, 1]) {
     const side = v3(s * tankS.x * 0.97, tankY + 0.01, tankZ + 0.03);
-    if (special) badge49(bAdd, side.add(v3(s * 0.01, 0, 0)), v3(s, 0, 0));
+    if (special) badgeRB(bAdd, side.add(v3(s * 0.01, 0, 0)), v3(s, 0, 0));
     else B.add('chrome', chamferBox(0.012, 0.045, 0.13, 0.008), Mp(side, 0, 0, s * -0.25));
   }
   if (special) {
@@ -980,23 +982,13 @@ export function buildBike(spec: BikeSpec, c: BikeCustom): BikeRig {
       }
     }
     if (special) {
-      // tour pack on a chrome rack, wrapped in a birthday ribbon
+      // tour pack on a chrome rack
       const tp = v3(0, seatBase + 0.29, zR - 0.14);
       B.add('paint', chamferBox(0.44, 0.27, 0.36, 0.06), Mp(tp));
       B.add(trimOrChrome, chamferBox(0.45, 0.016, 0.37, 0.006), Mp(tp.clone().add(v3(0, 0.04, 0))));
       B.add('leather', chamferBox(0.3, 0.15, 0.06, 0.02), Mp(tp.clone().add(v3(0, 0.03, 0.2)), -0.18)); // passenger backrest
       for (const s of [-1, 1]) B.add('chrome', tube([v3(s * 0.17, seatBase + 0.06, zR + 0.12), v3(s * 0.19, tp.y - 0.15, tp.z + 0.1), v3(s * 0.19, tp.y - 0.15, tp.z - 0.12)], 0.011, 5, 4)); // rack
-      const rib = PALETTE.red;
-      const ribO = { color: rib };
-      B.add('satin', new THREE.BoxGeometry(0.06, 0.29, 0.375), Mp(tp), ribO);
-      B.add('satin', new THREE.BoxGeometry(0.455, 0.29, 0.06), Mp(tp), ribO);
-      const top = tp.clone().add(v3(0, 0.145, 0));
-      for (const s of [-1, 1]) {
-        B.add('satin', ellipsoid(0.075, 0.032, 0.045, 6, 4), Mp(top.clone().add(v3(s * 0.065, 0.035, 0)), 0, 0, s * 0.45), ribO); // bow loops
-        B.add('satin', new THREE.BoxGeometry(0.04, 0.008, 0.13), Mp(top.clone().add(v3(s * 0.03, 0.006, -0.08)), 0, s * 0.35, 0), ribO); // tails
-      }
-      B.add('satin', new THREE.IcosahedronGeometry(0.032, 0), Mp(top.clone().add(v3(0, 0.03, 0))), ribO); // knot
-      badge49(bAdd, tp.clone().add(v3(0, 0.0, -0.19)), v3(0, 0, -1), 1.3); // on the back of the tour pack
+      badgeRB(bAdd, tp.clone().add(v3(0, 0.0, -0.19)), v3(0, 0, -1), 1.3); // on the back of the tour pack
     }
   }
 
@@ -1329,6 +1321,7 @@ export function buildBike(spec: BikeSpec, c: BikeCustom): BikeRig {
     rearWheel: rwSpin,
     frontSusp,
     headlightMat,
+    atlasMat: atlas,
     drlMat,
     brakeMat,
     indLeftMat,

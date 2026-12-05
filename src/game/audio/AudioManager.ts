@@ -1,10 +1,26 @@
-// Web Audio: music player, Japanese voice lines with subtitles (and music
-// ducking), a synthesized V-twin engine, and small sound effects.
+// Web Audio for Roadbound: music player, Japanese voice lines with subtitles
+// (and music ducking), a synthesized V-twin engine with tyres and wind,
+// environmental ambience, and world/interface sound effects.
+//
+// Mix:  music ─┐
+//       voice ─┤
+//       engine (EngineSynth → glue compressor → engine volume) ─┤
+//       sfx (Sfx + Ambience) ─┴─ master ─ limiter (DynamicsCompressor) ─ safety soft-clip ─ out
 import { save, persist } from '../save';
 import { store } from '../../ui/store';
 import { VOICE_BY_ID, SPEAKER_LABEL } from '../../data/voiceScript';
+import type { Surface } from '../world/maps/types';
+import { EngineSynth, type EngineState } from './EngineSynth';
+import { Sfx } from './Sfx';
+import { Ambience, type AmbienceKind } from './Ambience';
+import { gainNode, makeBuffers, safetyCurve, v01 } from './dsp';
+
+export type { Surface, EngineState, AmbienceKind };
 
 const BASE = import.meta.env.BASE_URL;
+
+/** The engine is the star: its bus runs hot and the glue compressor + master limiter keep it clean. */
+const ENGINE_BUS_BOOST = 1.7;
 
 export interface Track {
   id: string;
@@ -18,120 +34,10 @@ export const TRACKS: Track[] = [
   { id: 'ride_blues', title: 'Potato Potato Boogie', mood: 'Blues rock', file: 'ride_blues.mp3' },
   { id: 'kyoto_dusk', title: 'Obaku Dusk', mood: 'Japanese atmospheric rock', file: 'kyoto_dusk.mp3' },
   { id: 'tokyo_night', title: 'Neon Expressway', mood: 'Night-drive rock', file: 'tokyo_night.mp3' },
-  { id: 'coast_freedom', title: 'Coastline 49', mood: 'Classic guitar rock', file: 'coast_freedom.mp3' },
+  { id: 'coast_freedom', title: 'Coastline', mood: 'Classic guitar rock', file: 'coast_freedom.mp3' },
   { id: 'highway_heavy', title: 'Redline Highway', mood: 'Heavy hard rock', file: 'highway_heavy.mp3' },
-  { id: 'finale', title: 'Sabai Sunset', mood: 'Celebration', file: 'finale.mp3' },
+  { id: 'finale', title: 'Golden Hour', mood: 'Sunset rock', file: 'finale.mp3' },
 ];
-
-function v(x: number) {
-  return Math.max(0, Math.min(1, x));
-}
-
-/** PeriodicWave for an uneven V-twin firing pattern (pulses at 0° and 315° of a 720° cycle). */
-function vtwinWave(ctx: AudioContext) {
-  const N = 48;
-  const real = new Float32Array(N);
-  const imag = new Float32Array(N);
-  const pulses = [0, 315 / 720];
-  for (let k = 1; k < N; k++) {
-    let re = 0;
-    let im = 0;
-    for (const p of pulses) {
-      const ph = 2 * Math.PI * k * p;
-      re += Math.cos(ph);
-      im += Math.sin(ph);
-    }
-    const roll = 1 / Math.pow(k, 0.75);
-    real[k] = re * roll;
-    imag[k] = im * roll;
-  }
-  return ctx.createPeriodicWave(real, imag);
-}
-
-class EngineSynth {
-  out: GainNode;
-  private osc: OscillatorNode;
-  private sub: OscillatorNode;
-  private shaper: WaveShaperNode;
-  private lp: BiquadFilterNode;
-  private noise: AudioBufferSourceNode;
-  private noiseGain: GainNode;
-  private noiseBp: BiquadFilterNode;
-  private starter: OscillatorNode;
-  private starterGain: GainNode;
-  private subGain: GainNode;
-  private body: GainNode;
-
-  constructor(private ctx: AudioContext, dest: AudioNode) {
-    this.out = ctx.createGain();
-    this.out.gain.value = 0;
-    this.out.connect(dest);
-
-    this.osc = ctx.createOscillator();
-    this.osc.setPeriodicWave(vtwinWave(ctx));
-    this.shaper = ctx.createWaveShaper();
-    const curve = new Float32Array(1024);
-    for (let i = 0; i < 1024; i++) {
-      const x = (i / 1023) * 2 - 1;
-      curve[i] = Math.tanh(x * 2.6);
-    }
-    this.shaper.curve = curve;
-    this.lp = ctx.createBiquadFilter();
-    this.lp.type = 'lowpass';
-    this.lp.Q.value = 1.4;
-    this.body = ctx.createGain();
-    this.body.gain.value = 0.55;
-    this.osc.connect(this.shaper).connect(this.lp).connect(this.body).connect(this.out);
-
-    this.sub = ctx.createOscillator();
-    this.sub.type = 'sine';
-    this.subGain = ctx.createGain();
-    this.subGain.gain.value = 0.45;
-    this.sub.connect(this.subGain).connect(this.out);
-
-    const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    this.noise = ctx.createBufferSource();
-    this.noise.buffer = buf;
-    this.noise.loop = true;
-    this.noiseBp = ctx.createBiquadFilter();
-    this.noiseBp.type = 'bandpass';
-    this.noiseBp.Q.value = 0.8;
-    this.noiseGain = ctx.createGain();
-    this.noiseGain.gain.value = 0;
-    this.noise.connect(this.noiseBp).connect(this.noiseGain).connect(this.out);
-
-    this.starter = ctx.createOscillator();
-    this.starter.type = 'sawtooth';
-    this.starter.frequency.value = 160;
-    this.starterGain = ctx.createGain();
-    this.starterGain.gain.value = 0;
-    const starterLp = ctx.createBiquadFilter();
-    starterLp.type = 'lowpass';
-    starterLp.frequency.value = 900;
-    this.starter.connect(starterLp).connect(this.starterGain).connect(this.out);
-
-    this.osc.start();
-    this.sub.start();
-    this.noise.start();
-    this.starter.start();
-  }
-
-  update(rpm: number, throttle: number, running: boolean, cranking: boolean, level: number) {
-    const t = this.ctx.currentTime;
-    const f = Math.max(4, rpm / 120); // half crank rate: uneven V-twin cycle
-    this.osc.frequency.setTargetAtTime(f, t, 0.03);
-    this.sub.frequency.setTargetAtTime(Math.max(20, rpm / 60), t, 0.03);
-    this.lp.frequency.setTargetAtTime(240 + throttle * 1600 + rpm * 0.18, t, 0.05);
-    this.noiseBp.frequency.setTargetAtTime(90 + rpm * 0.05, t, 0.05);
-    this.noiseGain.gain.setTargetAtTime(running ? 0.05 + throttle * 0.16 : 0, t, 0.05);
-    this.starterGain.gain.setTargetAtTime(cranking ? 0.12 : 0, t, 0.03);
-    this.starter.frequency.setTargetAtTime(140 + Math.sin(t * 22) * 25, t, 0.02);
-    const g = running ? 0.32 + throttle * 0.38 + Math.min(0.2, rpm / 25000) : cranking ? 0.12 : 0;
-    this.out.gain.setTargetAtTime(g * level, t, 0.06);
-  }
-}
 
 class AudioManager {
   ctx: AudioContext | null = null;
@@ -141,34 +47,67 @@ class AudioManager {
   engineGain!: GainNode;
   sfxGain!: GainNode;
   private musicEl: HTMLAudioElement | null = null;
-  private duck = 1;
+  private duck = 1; // voice ducking
+  private engineDuck = 1; // music dips a little under a roaring engine
   trackIndex = 0;
   private voiceCache = new Map<string, Promise<AudioBuffer>>();
   private voiceQueue: string[] = [];
   private voicePlaying = false;
   private subKey = 1;
   engine: EngineSynth | null = null;
-  private horn: { stop: () => void } | null = null;
+  private sfx: Sfx | null = null;
+  private amb: Ambience | null = null;
+  private pendingAmb: { kind: AmbienceKind; opts: { night: boolean; rain: boolean } } | null = null;
   ready = false;
 
   init() {
     if (this.ctx) {
-      void this.ctx.resume();
+      this.resume();
       return;
     }
-    const ctx = new AudioContext();
+    let ctx: AudioContext;
+    try {
+      ctx = new AudioContext({ latencyHint: 'interactive' });
+    } catch {
+      return;
+    }
     this.ctx = ctx;
+    if (ctx.state !== 'running') void ctx.resume().catch(() => {});
+
+    // master → limiter → safety soft-clip → speakers
     this.master = ctx.createGain();
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -10;
-    comp.ratio.value = 3;
-    this.master.connect(comp).connect(ctx.destination);
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.knee.value = 1;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.15;
+    const half = gainNode(ctx, 0.5);
+    const clip = ctx.createWaveShaper();
+    clip.curve = safetyCurve();
+    this.master.connect(limiter).connect(half).connect(clip).connect(ctx.destination);
+
     this.musicGain = ctx.createGain();
     this.voiceGain = ctx.createGain();
     this.engineGain = ctx.createGain();
     this.sfxGain = ctx.createGain();
     for (const g of [this.musicGain, this.voiceGain, this.engineGain, this.sfxGain]) g.connect(this.master);
-    this.engine = new EngineSynth(ctx, this.engineGain);
+
+    // engine bus: synth → glue compressor (even, dense loudness) → engine volume
+    const glue = ctx.createDynamicsCompressor();
+    glue.threshold.value = -16;
+    glue.knee.value = 6;
+    glue.ratio.value = 3.5;
+    glue.attack.value = 0.004;
+    glue.release.value = 0.12;
+    glue.connect(this.engineGain);
+
+    const bufs = makeBuffers(ctx);
+    this.engine = new EngineSynth(ctx, bufs, glue);
+    this.sfx = new Sfx(ctx, bufs, this.sfxGain);
+    this.amb = new Ambience(ctx, bufs, this.sfxGain);
+    if (this.pendingAmb) this.amb.set(this.pendingAmb.kind, this.pendingAmb.opts);
+
     this.musicEl = new Audio();
     this.musicEl.preload = 'auto';
     this.musicEl.addEventListener('ended', () => this.next(false));
@@ -178,15 +117,27 @@ class AudioManager {
     this.ready = true;
   }
 
+  /**
+   * Call from any keydown / pointerdown. Creates the AudioContext (via init)
+   * or resumes it synchronously inside the user gesture.
+   */
+  resume() {
+    if (!this.ctx) {
+      this.init();
+      return;
+    }
+    if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
+  }
+
   applyVolumes() {
     if (!this.ctx) return;
     const s = save.settings;
     const t = this.ctx.currentTime;
-    this.master.gain.setTargetAtTime(v(s.master), t, 0.05);
-    this.musicGain.gain.setTargetAtTime(s.musicOn ? v(s.music) * this.duck : 0, t, 0.15);
-    this.voiceGain.gain.setTargetAtTime(v(s.voice) * 1.25, t, 0.05);
-    this.engineGain.gain.setTargetAtTime(v(s.engine), t, 0.05);
-    this.sfxGain.gain.setTargetAtTime(v(s.engine) * 0.8 + 0.2, t, 0.05);
+    this.master.gain.setTargetAtTime(v01(s.master), t, 0.05);
+    this.musicGain.gain.setTargetAtTime(s.musicOn ? v01(s.music) * this.duck * this.engineDuck : 0, t, 0.15);
+    this.voiceGain.gain.setTargetAtTime(v01(s.voice) * 1.25, t, 0.05);
+    this.engineGain.gain.setTargetAtTime(v01(s.engine) * ENGINE_BUS_BOOST, t, 0.05);
+    this.sfxGain.gain.setTargetAtTime(v01(s.sfx), t, 0.05);
   }
 
   // ── Music ──────────────────────────────────────────────────────────────────
@@ -206,7 +157,7 @@ class AudioManager {
   }
 
   next(announce = true) {
-    // Skip the finale track in normal rotation
+    // 'finale' (Golden Hour) is kept out of the normal rotation
     let i = this.trackIndex + 1;
     if (TRACKS[i % TRACKS.length]?.id === 'finale') i++;
     this.playTrack(i, announce && Math.random() < 0.5);
@@ -258,10 +209,10 @@ class AudioManager {
     if (opts.interrupt) this.voiceQueue = [];
     if (this.voiceQueue.includes(id)) return;
     this.voiceQueue.push(id);
-    if (!this.voicePlaying) void this.pump();
+    if (!this.voicePlaying) void this.drainVoice();
   }
 
-  private async pump() {
+  private async drainVoice() {
     const id = this.voiceQueue.shift();
     if (!id) {
       this.voicePlaying = false;
@@ -281,6 +232,7 @@ class AudioManager {
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
         src.connect(this.voiceGain);
+        src.onended = () => src.disconnect();
         this.setDuck(0.32);
         src.start();
         dur = buf.duration + 0.35;
@@ -288,7 +240,7 @@ class AudioManager {
         /* subtitles still show if audio fails */
       }
     }
-    setTimeout(() => void this.pump(), dur * 1000);
+    setTimeout(() => void this.drainVoice(), dur * 1000);
   }
 
   private setDuck(d: number) {
@@ -296,61 +248,103 @@ class AudioManager {
     this.applyVolumes();
   }
 
-  // ── Engine ────────────────────────────────────────────────────────────────
-  updateEngine(rpm: number, throttle: number, running: boolean, cranking: boolean) {
-    this.engine?.update(rpm, throttle, running, cranking, 1);
+  // ── Engine / ride ─────────────────────────────────────────────────────────
+  /** Call every frame while a bike exists (riding, or parked while walking). */
+  updateEngine(s: EngineState) {
+    if (!this.engine) return;
+    this.engine.update(s);
+    const d = 1 - 0.28 * this.engine.loudness;
+    if (Math.abs(d - this.engineDuck) > 0.03) {
+      this.engineDuck = d;
+      this.applyVolumes();
+    }
   }
 
+  /** Starter whirr, then a strong catch / rev blip into idle. */
+  engineStart() {
+    this.engine?.start();
+  }
+
+  /** Ignition off: rpm sags with a few chugs and a final one. */
+  engineStop() {
+    this.engine?.stop();
+  }
+
+  /** Gear change: brief torque cut + clunk. The rpm change comes from the game. */
+  shift(up: boolean) {
+    this.engine?.shift(up);
+  }
+
+  /** Hard mute of engine, tyres, wind and crash scrape (leaving the ride). */
   silenceEngine() {
-    this.engine?.update(0, 0, false, false, 0);
+    this.engine?.silence();
+    this.sfx?.scrape(0);
+    if (this.engineDuck !== 1) {
+      this.engineDuck = 1;
+      this.applyVolumes();
+    }
   }
 
-  // ── SFX ────────────────────────────────────────────────────────────────────
-  private tone(freq: number, dur: number, type: OscillatorType = 'sine', gain = 0.2, when = 0) {
-    if (!this.ctx) return;
-    const ctx = this.ctx;
-    const t = ctx.currentTime + when;
-    const o = ctx.createOscillator();
-    o.type = type;
-    o.frequency.value = freq;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(gain, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.sfxGain);
-    o.start(t);
-    o.stop(t + dur + 0.05);
-  }
-
+  // ── World / crash ─────────────────────────────────────────────────────────
   hornStart() {
-    if (!this.ctx || this.horn) return;
-    const ctx = this.ctx;
-    const g = ctx.createGain();
-    g.gain.value = 0;
-    g.gain.setTargetAtTime(0.16, ctx.currentTime, 0.01);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 2200;
-    const oscs = [415, 520].map((f) => {
-      const o = ctx.createOscillator();
-      o.type = 'square';
-      o.frequency.value = f;
-      o.connect(lp);
-      o.start();
-      return o;
-    });
-    lp.connect(g).connect(this.sfxGain);
-    this.horn = {
-      stop: () => {
-        g.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
-        oscs.forEach((o) => o.stop(ctx.currentTime + 0.15));
-      },
-    };
+    this.resume(); // the first press may arrive before any other gesture handler
+    this.sfx?.hornStart();
   }
 
   hornStop() {
-    this.horn?.stop();
-    this.horn = null;
+    this.sfx?.hornStop();
+  }
+
+  impact(strength: number, kind: 'metal' | 'body' | 'soft') {
+    this.sfx?.impact(strength, kind);
+  }
+
+  /** Continuous metal-on-road slide; call every frame, 0 to stop. */
+  scrape(level: number) {
+    this.sfx?.scrape(level);
+  }
+
+  footstep(surface: Surface, run: boolean) {
+    this.sfx?.footstep(surface, run);
+  }
+
+  setAmbience(kind: AmbienceKind, opts: { night: boolean; rain: boolean }) {
+    this.pendingAmb = { kind, opts: { night: !!opts?.night, rain: !!opts?.rain } };
+    this.amb?.set(kind, this.pendingAmb.opts);
+  }
+
+  cash() {
+    this.sfx?.cash();
+  }
+
+  discover() {
+    this.sfx?.discover();
+  }
+
+  error() {
+    this.sfx?.error();
+  }
+
+  mission() {
+    this.sfx?.mission();
+  }
+
+  /** Fuel pump running (on) / stopped (off). */
+  pump(on: boolean) {
+    this.sfx?.pump(on);
+  }
+
+  jump() {
+    this.sfx?.jump();
+  }
+
+  land() {
+    this.sfx?.land();
+  }
+
+  // ── Interface ─────────────────────────────────────────────────────────────
+  private tone(freq: number, dur: number, type: OscillatorType = 'sine', gain = 0.2, when = 0) {
+    this.sfx?.tone(freq, dur, type, gain, when);
   }
 
   tick(high: boolean) {

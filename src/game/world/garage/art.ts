@@ -1,9 +1,10 @@
 // Small canvas textures for the garage: the sign, posters (original designs,
-// no real brands), chalkboard, key board, noren, banner, neon and scroll.
+// no real brands), chalkboard, key board, noren and scroll.
 // Every texture is ≤512px and redraws once the web fonts have loaded.
 import * as THREE from 'three';
 
-export const SIGN_TEXT = "Dad's Garage — Established 1977";
+export const SIGN_TEXT = 'Roadbound Garage — Est. 1977';
+export const SIGN_TEXT_JA = 'ロードバウンド・ガレージ';
 export const CATCHPHRASE = 'sabaiii da neeee';
 export const MIYAKO = 'Miyako Rentacar';
 
@@ -45,7 +46,7 @@ export function redrawWhenFontsLoad(arts: Art[]) {
     fs.load(`800 64px "Barlow Condensed"`),
     fs.load(`700 64px "Barlow Condensed"`),
     fs.load(`600 40px "Barlow"`),
-    fs.load(`700 64px "Noto Sans JP"`, '祝京都黄檗キー'),
+    fs.load(`700 64px "Noto Sans JP"`, `道旅京都黄檗キー${SIGN_TEXT_JA}`),
   ])
     .then(() => arts.forEach((a) => a.redraw()))
     .catch(() => {
@@ -169,23 +170,25 @@ export function signArt(): Art {
       ctx.arc(x, y, 5, 0, Math.PI * 2);
       ctx.fill();
     }
+    // small Japanese line above the title
+    text(ctx, SIGN_TEXT_JA, w / 2, 46, 20, '#d9675a', '700', JP, w - 120);
     // title
-    const title = "Dad's Garage";
+    const title = 'Roadbound';
     ctx.save();
-    const s = fit(ctx, title, w - 90, 116, '800', DISPLAY);
+    const s = fit(ctx, title, w - 90, 108, '800', DISPLAY);
     ctx.font = `800 ${s}px ${DISPLAY}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f29a7c';
-    ctx.fillText(title, w / 2 + 4, 104 + 4);
+    ctx.fillText(title, w / 2 + 4, 108 + 4);
     ctx.fillStyle = '#3a2f2c';
-    ctx.fillText(title, w / 2, 104);
+    ctx.fillText(title, w / 2, 108);
     ctx.restore();
     // underline ribbon
     ctx.fillStyle = '#7cc8b4';
     rr(ctx, 70, 160, w - 140, 54, 27);
     ctx.fill();
-    text(ctx, '— Established 1977', w / 2, 188, 40, '#ffffff', '700', DISPLAY, w - 170);
+    text(ctx, 'GARAGE — EST. 1977', w / 2, 188, 38, '#ffffff', '700', DISPLAY, w - 170);
     star(ctx, 92, 187, 11, '#fff3dc');
     star(ctx, w - 92, 187, 11, '#fff3dc');
   });
@@ -335,7 +338,7 @@ export function posterArt(kind: number): Art {
       text(ctx, 'TWISTIES', w / 2, 328, 40, '#fff6e3', '800');
       text(ctx, 'AHEAD', w / 2, 360, 26, '#ffd866', '800');
     } else {
-      // THE LONG RIDE HOME: a pretend movie (Dad loves movies)
+      // THE LONG RIDE HOME: a pretend road-movie poster
       const g = ctx.createLinearGradient(0, 0, 0, h);
       g.addColorStop(0, '#1f2a4a');
       g.addColorStop(1, '#3d2f5c');
@@ -360,14 +363,14 @@ export function posterArt(kind: number): Art {
         ctx.fill();
         ctx.restore();
       }
-      text(ctx, 'STARRING DAD', w / 2, 34, 20, '#ffd866', '700', DISPLAY);
+      text(ctx, 'STARRING THE OPEN ROAD', w / 2, 34, 20, '#ffd866', '700', DISPLAY, w - 30);
       text(ctx, 'THE LONG', w / 2, 82, 46, '#fff6e3', '800');
       text(ctx, 'RIDE HOME', w / 2, 126, 46, '#ff8fb1', '800');
       moto(ctx, w / 2 - 20, 240, 1.25, '#0f1426', 'rgba(255,236,180,0.95)');
       ctx.fillStyle = '#0f1426';
       ctx.fillRect(0, 252, w, 3);
-      text(ctx, 'A KENTA PRODUCTION', w / 2, 300, 18, '#c7b8e0', '700');
-      text(ctx, 'NOW SHOWING · DAD’S GARAGE', w / 2, 330, 16, '#ffd866', '600', BODY);
+      text(ctx, 'A ROADBOUND PICTURE', w / 2, 300, 18, '#c7b8e0', '700');
+      text(ctx, 'NOW SHOWING · ROADBOUND GARAGE', w / 2, 330, 16, '#ffd866', '600', BODY, w - 24);
       ctx.strokeStyle = '#c7b8e0';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(84, 346, 88, 22);
@@ -499,55 +502,8 @@ export function norenArt(): Art {
     ctx.beginPath();
     ctx.arc(w / 2, 108, 62, 0, Math.PI * 2);
     ctx.fill();
-    text(ctx, '祝', w / 2, 112, 92, '#34497e', '700', JP);
-    text(ctx, '49', w / 2, 210, 40, '#f6efe3', '800');
-  });
-}
-
-// ── birthday banner ──────────────────────────────────────────────────────────
-export function bannerArt(): Art {
-  return art(512, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#ffe4a1';
-    ctx.beginPath();
-    ctx.moveTo(0, 10);
-    ctx.lineTo(w, 10);
-    ctx.lineTo(w - 30, h / 2);
-    ctx.lineTo(w, h - 10);
-    ctx.lineTo(0, h - 10);
-    ctx.lineTo(30, h / 2);
-    ctx.closePath();
-    ctx.fill();
-    for (let i = 0; i < 26; i++) {
-      ctx.fillStyle = ['#ff8fb1', '#7ec8ff', '#8ee6c4', '#c7b3e6'][i % 4];
-      ctx.beginPath();
-      ctx.arc(50 + ((i * 41) % (w - 100)), 22 + ((i * 29) % (h - 44)), 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    text(ctx, 'HAPPY 49th, DAD!', w / 2, h / 2 + 2, 70, '#e05a4f', '800', DISPLAY, w - 110);
-  });
-}
-
-// ── neon "49" (unlockable) ───────────────────────────────────────────────────
-export function neon49Art(): Art {
-  return art(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#2a2233';
-    ctx.fillRect(0, 0, w, h);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `800 150px ${DISPLAY}`;
-    ctx.shadowColor = '#ff5fa2';
-    ctx.shadowBlur = 26;
-    ctx.fillStyle = '#ff5fa2';
-    ctx.fillText('49', w / 2, 112);
-    ctx.shadowBlur = 8;
-    ctx.fillStyle = '#ffd1e4';
-    ctx.font = `800 138px ${DISPLAY}`;
-    ctx.fillText('49', w / 2, 112);
-    ctx.shadowColor = '#45e3ff';
-    ctx.shadowBlur = 14;
-    ctx.font = `700 30px ${DISPLAY}`;
-    ctx.fillStyle = '#b9f4ff';
-    ctx.fillText('YEARS YOUNG', w / 2, 214);
+    text(ctx, '道', w / 2, 112, 92, '#34497e', '700', JP);
+    text(ctx, 'ロードバウンド', w / 2, 210, 30, '#f6efe3', '700', JP, w - 30);
   });
 }
 
@@ -568,6 +524,6 @@ export function scrollArt(): Art {
     ctx.fillRect(w / 2 + 6, 254, 22, 22);
     ctx.fillStyle = '#f6efe3';
     ctx.font = `700 14px ${JP}`;
-    ctx.fillText('祝', w / 2 + 17, 266);
+    ctx.fillText('旅', w / 2 + 17, 266);
   });
 }

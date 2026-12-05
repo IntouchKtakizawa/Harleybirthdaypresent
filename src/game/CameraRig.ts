@@ -48,6 +48,8 @@ export class CameraRig {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
   floorAt: (x: number, z: number) => number = () => 0;
   fovBase = 58;
+  /** 0..1: how much the chase camera anticipates the road ahead (arcade). */
+  cornerAssist = 0.3;
   /** Extra multiplier from the mouse wheel while riding. */
   zoom = 1;
 
@@ -135,8 +137,16 @@ export class CameraRig {
       const dist = (close ? 4.1 : 6.0) * distScale + Math.min(sp, 45) * 0.02;
       const height = (close ? 1.55 : 2.0) * Math.sqrt(distScale);
       // yaw follows the bike with gentle lag (faster at speed so corners don't swing wide)
-      const reversing = bike.speed < -0.3;
-      const targetYaw = reversing ? head : head;
+      // corner assistance: on the road, lean the view towards where the road goes
+      let targetYaw = head;
+      if (track && this.cornerAssist > 0 && sp > 4) {
+        const nb = track.samples[track.wrap(bike.hint.i)];
+        const dir = Math.cos(Math.atan2(nb.t.x, nb.t.z) - head) >= 0 ? 1 : -1; // riding with or against the loop
+        const ahead = track.samples[track.wrap(bike.hint.i + dir * Math.round((12 + sp * 0.9) / (track.length / track.count)))];
+        const roadYaw = Math.atan2(ahead.p.x - nb.p.x, ahead.p.z - nb.p.z);
+        const d = Math.atan2(Math.sin(roadYaw - head), Math.cos(roadYaw - head));
+        if (Math.abs(d) < 1.1) targetYaw = head + d * this.cornerAssist;
+      }
       this.camYaw = dampAngle(this.camYaw, targetYaw, 3.2 + sp * 0.06, dt);
       const dir = this.v1.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
       const desired = this.v2.copy(bp).addScaledVector(dir, -dist).addScaledVector(this.up, height);

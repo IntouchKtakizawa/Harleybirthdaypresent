@@ -1,69 +1,77 @@
-# Harley Birthday — 49 Years. Endless Roads.
+# Roadbound
 
-A cozy low-poly 3D motorcycle game made by Kenta for his dad's 49th birthday (December 7, 2026).
+A small, complete low-poly motorcycle adventure for the browser. Ride compact, hand-built maps of Japan
+and beyond, shift gears yourself, park the bike and explore on foot, find hidden places, take on
+challenges, earn cash, upgrade your motorcycles and unlock new roads.
 
-**Play:** https://intouchktakizawa.github.io/Harleybirthdaypresent/
-
-Walk into a dream garage, pick one of nine cruisers and tourers, customise it, start the engine and ride through Kyoto's mountain roads, Tokyo at night, a coastal highway and an endless highway — with an original rock soundtrack and Japanese voices. The Birthday Journey story mode ends at a very special place by the sea.
-
-## Controls
-
-| Key | Action |
-| --- | --- |
-| W / ↑ | Throttle |
-| S / ↓ | Brake (hold at a standstill to roll back) |
-| A D / ← → | Steer |
-| Space | Parking brake |
-| E | Start / stop engine |
-| C | Change camera (third person · close · cinematic touring · first person) |
-| Mouse wheel | Camera distance |
-| H | Headlights |
-| F | Horn |
-| Z / X | Left / right indicator |
-| M / N | Music on-off / next track |
-| T / Y | Time of day / weather (free roam) |
-| P | Photo mode |
-| V | Say the catchphrase |
-| Esc | Pause |
-| ? | Show controls while riding |
-
-Gamepad: RT throttle · LT brake · left stick steer · A engine · B horn · X camera · Y headlights · Start pause.
-
-## What's in the game
-
-- **Main menu** in a dark luxury garage with a slow cinematic camera and a guitar-driven theme.
-- **The garage**: 9 bays, polished concrete, workshop wall, lift, lounge (sofa, radio, movie screen), neon signage, string lights and birthday decorations (some unlock with achievements), an animated roll-up door and a dusk driveway. Showroom orbit view or free walk mode (WASD + drag).
-- **Nine motorcycles**, all original procedural 3D designs (real geometry: lathed tyres, laced/cast/blade/disc wheels, finned V-twins, forks, bars, mirrors, fairings, bags, exhausts) inspired by touring and cruiser families. They are **not** official or licensed Harley-Davidson models and use no trademarks. Each has its own handling.
-- **Customisation** (saved per bike): paint colour, gloss/metallic/matte/pearl finish, chrome/black/bronze trim, wheel design, headlight style, exhaust finish, touring luggage, personalised plate (default `DAD-49`).
-- **Riding**: arcade-simulation handling with acceleration curves, braking, low-speed reverse, speed-sensitive steering, lean, wheel spin, suspension, automatic 6-speed gearbox, engine start/stop, synthesised V-twin sound, headlight, brake light, indicators, horn, guardrail collisions, traffic in Tokyo, chase/cinematic/rider cameras with speed FOV and shake.
-- **Four worlds**:
-  - *Kyoto Mountain Roads* — cedar & maple forests, vermilion torii, shrine, a temple gate inspired by Obaku, a sunset overlook, a mountain village (with a small Miyako Rentacar shop), a pagoda, valley mist.
-  - *Tokyo Night Ride* — glass towers with lit windows, neon signs, street lamps, a river bridge with steel arches, an expressway tunnel, a lattice tower, a scramble crossing and traffic driving on the left.
-  - *Coastal Freedom* — a cliff-top highway around an island, ocean, beaches, pines and palms, two tunnels, a rest stop with vending machines, a lighthouse, and the Birthday Point.
-  - *The Endless Highway* — a 17 km four-lane loop through farmland (wind turbines), red-rock desert, forest and lakes.
-- **Time of day** (sunrise, day, sunset, night) and **weather** (clear, mist, rain with a wet road).
-- **Birthday Journey** — five chapters: The First Ride → Roads of Kyoto → Memories of Tokyo → The Open Road → The Birthday Destination. The finale has a cinematic camera, lanterns and string lights, fireworks over the sea, a celebratory track, Kenta's message and the reward: *The 49 Special*.
-- **Extras**: photo mode (filters, lens, PNG capture), mini-map, km/h speedometer + tachometer, trip & odometer, 28 wrapped birthday presents to find, 17 achievements, garage radio with a sponsor easter egg, autosave.
-
-## Audio
-
-- **Music** — seven original instrumental tracks generated with ElevenLabs Music (`public/audio/music`).
-- **Japanese voices** — `src/data/voiceScript.ts` is the single source of truth (id, speaker, TTS text, Japanese and English subtitles). 28 lines were voiced with ElevenLabs (navigator, Kansai-ben Kyoto road guide, Miyako Road Radio DJ, narrator) and the five chapter title cards with Higgsfield (Seed Audio). Every voice is a character; no real person is imitated. Subtitles can be shown in Japanese, English or both.
-- **Engine, horn, indicators** — synthesised live with the Web Audio API.
-
-## Development
+## Play
 
 ```bash
 npm install
 npm run dev        # http://localhost:5193/Harleybirthdaypresent/
 npm run build      # type-check + production build into dist/
-npm run deploy     # build and publish dist/ to the gh-pages branch
 ```
 
-Stack: Vite, TypeScript, Three.js (post-processing bloom, PBR, PMREM sky reflections, soft shadows), React for menus and HUD, Web Audio API, localStorage for progress and settings. No external 3D or image assets: everything is generated in code.
+Main menu: **Continue · New Game · Map Selection · Garage · Settings · Controls · Credits**.
 
-Graphics presets (Low / Medium / High) change resolution, shadows, draw distance, bloom and scenery density; an automatic performance mode adjusts the render resolution from measured frame times, and Settings has an FPS counter. Measurements are in STATUS.md.
+## The game loop
 
-## Status & known limits
+Explore → discover named places → do activities → earn cash → upgrade or buy bikes → unlock more maps.
 
-See [STATUS.md](STATUS.md).
+- **8 maps**, each a 2–3.5 km loop packed with places: Mountain Pass, Japanese Countryside, Coastal Town,
+  Neon City, Lakeside Village, Forest Retreat, Desert Highway, Rainy City. Maps unlock with completion points
+  (the sum of every map's completion %).
+- **MAP EXPLORED %** per map: 40 % named locations, 25 % roads ridden, 20 % activities, 15 % hidden road charms.
+  Reaching 100 % pays a cash bonus and a unique paint; all eight at 100 % unlock the Golden Road Special.
+- **Places you can use**: petrol stations (fuel runs down; refuel at the pumps), cafés and stores (snacks give
+  short buffs; deliveries start here), vending machines, workshops (repairs + upgrades), viewpoints with
+  telescopes, rest areas, shrines, benches (save + pass time), notice boards, and locals to talk to.
+- **Activities**: road time trials, cone slaloms, photo challenges (some need a time of day), deliveries
+  between shops. Medals: gold / silver / bronze. Track one from the map (Tab) to get a marker.
+- **Garage**: nine original motorcycles (inspired by classic American V-twin cruisers and tourers — not licensed
+  or affiliated with any manufacturer), paint and parts customisation, and six upgrade lines (engine, brakes,
+  suspension, steering, tyres, exhaust), three levels each.
+
+## Riding
+
+- Arcade (default) or Simulation handling, steering sensitivity, automatic or **manual 6-speed** gearbox
+  (N, R when stopped, rev limiter, engine braking, optional clutch assist — without it you work the clutch and
+  can stall).
+- Crashes: glancing knocks make the bike wobble; hard hits lowside or highside the bike and throw the rider
+  (cartoon, non-graphic). Damage shows on the bike and costs power until repaired.
+- Synthesised V-twin with throttle blips, overrun crackle, pops, rev limiter, shifts, wind, tyre/surface noise,
+  a proper horn, and ambient sound for each map.
+
+## Controls
+
+| Riding | Keyboard | Gamepad |
+|---|---|---|
+| Throttle / brake / steer | W / S / A D (or arrows) | RT / LT / left stick |
+| Rear brake | Space | A |
+| Shift up / down (manual) | E / Q | RB / LB |
+| Clutch (only without clutch assist) | Left Shift | R-stick click |
+| Engine on / off | R | D-pad up |
+| Get off / use | F | X |
+| Horn · lights · indicators | G · L · Z / X | B · D-pad down · D-pad ← → |
+| Camera · reset bike | C · Backspace | Y · L-stick click |
+| Map · photo · pause | Tab · P · Esc | Back · — · Start |
+
+| On foot | Keyboard | Gamepad |
+|---|---|---|
+| Move · look · zoom | WASD · mouse drag · wheel | left stick · right stick |
+| Sprint · jump | Shift · Space | RT · A |
+| Interact / get on the bike | F or E | X |
+
+T / Y change time of day and weather; M / N music; J toggles the mission tracker.
+
+## Tech
+
+Vite, TypeScript, Three.js, React (menus + HUD), Web Audio. No external models or textures: everything is
+generated in code as vertex-coloured, chunk-batched, instanced low-poly geometry. Maps are lazy-loaded
+(one code-split chunk each). Graphics presets (Low / Medium / High), automatic resolution scaling from
+measured frame times, distance culling, three lights per scene. Target: MacBook Air M2 at 60 FPS on Medium.
+
+Developer harness: `harness.html` (dev server only) runs the game without the UI and exposes `game`,
+`step(n)`, `press(code)` and a road-following `auto` pilot for scripted tests.
+
+Status, test results and known limits: [STATUS.md](STATUS.md). Architecture: [docs/ROADBOUND_ARCHITECTURE.md](docs/ROADBOUND_ARCHITECTURE.md).

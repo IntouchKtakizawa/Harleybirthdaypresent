@@ -1,13 +1,10 @@
-// Shared low-poly props used by several worlds and by the game itself:
-// forests, guardrails, street lamps, the wrapped-present collectible and the
-// checkpoint arch. Static things are stamped into `ChunkBatch`es (see
+// Shared low-poly props used by several maps: forests, guardrails and street
+// lamps. Static things are stamped into `ChunkBatch`es (see
 // lowpoly/batch.ts) so they cost one draw call per chunk.
 import * as THREE from 'three';
 import type { Track } from './Track';
-import { signTexture } from './textures';
-import { VC_MAT } from '../style/lowpoly';
-import { ChunkBatch, M, part, tpl, tplGeometry, type Tpl } from './lowpoly/batch';
-import { addTrees, box, cyl, ico, lampHeadTpl, lampPoleTpl, presentTpl, type TreeKind } from './lowpoly/kit';
+import { ChunkBatch, M, part, tpl } from './lowpoly/batch';
+import { addTrees, cyl, lampHeadTpl, lampPoleTpl, type TreeKind } from './lowpoly/kit';
 
 export type { TreeKind };
 
@@ -117,80 +114,4 @@ export function streetLamps(lit: ChunkBatch, glow: ChunkBatch, track: Track, eve
     }
   }
   return heads;
-}
-
-// ── Collectible: a cute wrapped present with a "49" tag ─────────────────────
-const PRESENT_STYLES: [string, string][] = [
-  ['#ff8fb1', '#ffd866'],
-  ['#7ec8ff', '#ff5fa2'],
-  ['#8ee6c4', '#e2553e'],
-  ['#ffd866', '#5b8fd9'],
-  ['#c58bff', '#fff6e3'],
-  ['#f08a5d', '#8ee6c4'],
-  ['#e05a4f', '#f6efe3'],
-];
-const presentGeo = new Map<number, THREE.BufferGeometry>();
-const PRESENT_MAT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.14 });
-let tagMat: THREE.MeshLambertMaterial | null = null;
-let presentN = 0;
-
-export function token49() {
-  const k = presentN++ % PRESENT_STYLES.length;
-  let geo = presentGeo.get(k);
-  if (!geo) {
-    const [paper, ribbon] = PRESENT_STYLES[k];
-    const t: Tpl = presentTpl(paper, ribbon, 1.1, 0.95, 1.1);
-    geo = tplGeometry(t);
-    // ~1.5 m tall overall, centred at the origin
-    geo.scale(1.2, 1.2, 1.2);
-    geo.computeBoundingBox();
-    const bb = geo.boundingBox!;
-    geo.translate(0, -(bb.min.y + bb.max.y) / 2, 0);
-    geo.computeBoundingSphere();
-    presentGeo.set(k, geo);
-  }
-  const g = new THREE.Group();
-  g.name = 'present';
-  const body = new THREE.Mesh(geo, PRESENT_MAT);
-  body.castShadow = true;
-  g.add(body);
-  if (!tagMat) tagMat = new THREE.MeshLambertMaterial({ map: signTexture('49', '#e2553e', '#fff6e3', false, '"Barlow Condensed", "Arial Black", sans-serif'), emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.2, side: THREE.DoubleSide });
-  const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.16), tagMat);
-  tag.position.set(0, -0.05, 0.69);
-  tag.rotation.z = -0.12;
-  g.add(tag);
-  return g;
-}
-
-/** Cheerful checkpoint arch over the road with a readable banner. */
-export function checkpointArch(track: Track, frac: number, label: string, color = '#e8a33d') {
-  const f = track.frameAt(frac);
-  const g = new THREE.Group();
-  const w = track.halfWidth * 2 + 3;
-  const parts: THREE.BufferGeometry[] = [];
-  for (const s of [-1, 1]) {
-    parts.push(part(cyl(0.22, 0.26, 5.6, 8), '#fff6e3', M((s * w) / 2, 2.8, 0)));
-    for (let k = 0; k < 4; k++) parts.push(part(cyl(0.24, 0.24, 0.3, 8), color, M((s * w) / 2, 0.8 + k * 1.3, 0)));
-    parts.push(part(ico(0.38, 0), color, M((s * w) / 2, 5.75, 0)));
-  }
-  parts.push(part(box(w + 0.4, 1.25, 0.24), color, M(0, 5.25, 0)));
-  // little pennants under the board
-  const n = Math.round(w / 0.9);
-  const pc = ['#ff8fb1', '#7ec8ff', '#ffd866', '#8ee6c4'];
-  for (let i = 0; i < n; i++) parts.push(part(cyl(0.28, 0.28, 0.04, 3), pc[i % pc.length], M(-w / 2 + (i + 0.5) * (w / n), 4.38, 0, 0, 1, 1, 1, Math.PI / 2, Math.PI / 6)));
-  const mesh = new THREE.Mesh(tplGeometry(tpl(parts)), VC_MAT);
-  mesh.castShadow = true;
-  g.add(mesh);
-  const tex = signTexture(label, '#2b2a2e', '#fff6e3');
-  const boardMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, side: THREE.DoubleSide });
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.4, 1.0), boardMat);
-  board.position.set(0, 5.25, 0.13);
-  g.add(board);
-  const back = board.clone();
-  back.position.z = -0.13;
-  back.rotation.y = Math.PI;
-  g.add(back);
-  g.position.copy(f.p);
-  g.rotation.y = Math.atan2(f.t.x, f.t.z);
-  return g;
 }

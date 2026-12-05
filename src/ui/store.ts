@@ -3,18 +3,19 @@ import { useSyncExternalStore } from 'react';
 
 export type Screen =
   | 'boot'
-  | 'menu'
-  | 'garage'
-  | 'worlds'
-  | 'journey'
+  | 'menu' // main menu
+  | 'garage' // garage scene (bikes, upgrades, paint)
+  | 'maps' // map selection
   | 'settings'
+  | 'controls'
   | 'credits'
   | 'loading'
-  | 'ride'
+  | 'play' // in the world (riding, walking or crashing; see hud.mode)
   | 'paused'
+  | 'mapView' // full map overview + progress (from pause or Tab)
   | 'photo'
-  | 'chapterClear'
-  | 'finale';
+  | 'shop' // workshop / café / vending overlay in the world
+  | 'dialog'; // NPC conversation / notice board
 
 export interface Subtitle {
   key: number;
@@ -27,31 +28,58 @@ export interface Toast {
   key: number;
   title: string;
   body: string;
-  kind: 'achievement' | 'info' | 'checkpoint' | 'collectible';
+  kind: 'achievement' | 'info' | 'discovery' | 'collectible' | 'reward' | 'warning';
 }
 
-export interface MissionState {
-  chapterTitle: string;
-  objective: string;
-  progress: string;
+/** The tracked objective shown in the HUD (and its marker). */
+export interface Objective {
+  title: string; // "Time trial · Cedar Sprint"
+  detail: string; // "Gate 3 / 8 · 00:42.1"
+  distance?: number; // metres to marker
+  timer?: number; // seconds (course / delivery)
 }
 
 export interface HudState {
+  mode: 'ride' | 'walk' | 'crash';
   speed: number; // km/h
   rpm: number;
+  redline: number;
   gear: number | 'N' | 'R';
-  odometer: number; // km, lifetime
-  trip: number; // km, this ride
+  gearbox: 'A' | 'M';
+  limiter: boolean;
+  clutch: boolean;
+  fuel: number; // 0..1
+  damage: number; // 0..1
+  odometer: number;
   engineOn: boolean;
   headlights: boolean;
-  parking: boolean;
   braking: boolean;
   indicator: -1 | 0 | 1;
   indicatorBlink: boolean;
   camera: string;
-  worldName: string;
+  mapName: string;
   timeOfDay: string;
   weather: string;
+  completion: number; // 0..100 current map
+  cash: number;
+  sprint: boolean;
+}
+
+export interface Prompt {
+  key: string; // "F"
+  text: string; // "Refuel at Pump 2"
+}
+
+export interface ShopState {
+  kind: 'workshop' | 'cafe' | 'vending' | 'fuel';
+  title: string;
+  locationId?: string;
+}
+
+export interface DialogState {
+  name: string;
+  lines: string[];
+  index: number;
 }
 
 export interface UIState {
@@ -61,19 +89,23 @@ export interface UIState {
   loadingProgress: number;
   subtitle: Subtitle | null;
   toasts: Toast[];
-  mission: MissionState | null;
+  objective: Objective | null;
+  prompt: Prompt | null;
+  hint: string | null;
   hud: HudState;
   musicTrack: { title: string; mood: string; playing: boolean; index: number };
   garageIndex: number;
-  garageMode: 'showroom' | 'walk' | 'customize';
-  hint: string | null;
-  chapterCard: { ja: string; en: string } | null;
-  finaleStage: number;
-  doorOpen: boolean;
+  garageMode: 'showroom' | 'walk' | 'customize' | 'upgrade';
+  /** Big centered banner for discoveries / map complete. */
+  banner: { title: string; sub: string; key: number } | null;
+  shop: ShopState | null;
+  dialog: DialogState | null;
   photoFilter: string;
   started: boolean;
   fps: number;
   resScale: number;
+  /** Bumped when save-derived data (progress, cash, upgrades) changes. */
+  rev: number;
 }
 
 const initial: UIState = {
@@ -83,35 +115,45 @@ const initial: UIState = {
   loadingProgress: 0,
   subtitle: null,
   toasts: [],
-  mission: null,
+  objective: null,
+  prompt: null,
+  hint: null,
   hud: {
+    mode: 'ride',
     speed: 0,
     rpm: 0,
+    redline: 5600,
     gear: 'N',
+    gearbox: 'A',
+    limiter: false,
+    clutch: false,
+    fuel: 1,
+    damage: 0,
     odometer: 0,
-    trip: 0,
     engineOn: false,
     headlights: true,
-    parking: false,
     braking: false,
     indicator: 0,
     indicatorBlink: false,
     camera: 'Chase',
-    worldName: '',
+    mapName: '',
     timeOfDay: '',
     weather: '',
+    completion: 0,
+    cash: 0,
+    sprint: false,
   },
   musicTrack: { title: '', mood: '', playing: false, index: 0 },
   garageIndex: 0,
   garageMode: 'showroom',
-  hint: null,
-  chapterCard: null,
-  finaleStage: 0,
-  doorOpen: false,
+  banner: null,
+  shop: null,
+  dialog: null,
   photoFilter: 'none',
   started: false,
   fps: 0,
   resScale: 1,
+  rev: 0,
 };
 
 let state: UIState = initial;
@@ -120,11 +162,25 @@ const listeners = new Set<() => void>();
 export const store = {
   get: () => state,
   set(patch: Partial<UIState>) {
+    if (patch.screen && patch.screen !== state.screen) patch = { prevScreen: state.screen, ...patch };
     state = { ...state, ...patch };
     listeners.forEach((l) => l());
   },
   setHud(patch: Partial<HudState>) {
+    let changed = false;
+    for (const k in patch) {
+      if ((patch as Record<string, unknown>)[k] !== (state.hud as unknown as Record<string, unknown>)[k]) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
     state = { ...state, hud: { ...state.hud, ...patch } };
+    listeners.forEach((l) => l());
+  },
+  /** Signal that save-derived data changed (progress, cash, upgrades). */
+  bump() {
+    state = { ...state, rev: state.rev + 1 };
     listeners.forEach((l) => l());
   },
   subscribe(l: () => void) {
@@ -139,6 +195,15 @@ export function pushToast(t: Omit<Toast, 'key'>, ms = 4200) {
   store.set({ toasts: [...store.get().toasts, toast].slice(-4) });
   setTimeout(() => {
     store.set({ toasts: store.get().toasts.filter((x) => x.key !== toast.key) });
+  }, ms);
+}
+
+let bannerKey = 1;
+export function showBanner(title: string, sub: string, ms = 3600) {
+  const key = bannerKey++;
+  store.set({ banner: { title, sub, key } });
+  setTimeout(() => {
+    if (store.get().banner?.key === key) store.set({ banner: null });
   }, ms);
 }
 

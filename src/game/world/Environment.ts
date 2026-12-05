@@ -242,6 +242,8 @@ export class Environment {
   }
 
   dispose() {
+    this.sun.shadow.map?.dispose(); // the shadow render target is per light: free it with the map
+    this.sun.shadow.dispose();
     this.envRT?.dispose();
     this.pmrem.dispose();
     this.scene.remove(this.group);

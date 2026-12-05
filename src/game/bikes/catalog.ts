@@ -63,12 +63,12 @@ const custom = (
   headlight: BikeCustom['headlight'],
   exhaust: BikeCustom['exhaust'],
   luggage: boolean,
-): BikeCustom => ({ color, finish, trim, wheels, headlight, exhaust, luggage, plate: 'DAD-49' });
+): BikeCustom => ({ color, finish, trim, wheels, headlight, exhaust, luggage, plate: 'RB-001' });
 
 export const BIKES: BikeSpec[] = [
   {
     id: 'street-cruiser',
-    name: 'Street Cruiser 49',
+    name: 'Street Cruiser',
     inspired: 'Inspired by the Street Glide family',
     family: 'Grand Touring',
     tagline: 'The batwing bagger built for long days and loud music.',
@@ -308,12 +308,12 @@ export const BIKES: BikeSpec[] = [
   },
   {
     id: 'the-49-special',
-    name: 'The 49 Special',
-    inspired: 'One of one. Built for Dad.',
-    family: 'Birthday Edition',
-    tagline: 'Gold paint, chrome everything, and a plate that says it all.',
+    name: 'Golden Road Special',
+    inspired: 'One of one. Earned on every road.',
+    family: 'Roadbound Edition',
+    tagline: 'Gold paint, chrome everything, and the smoothest engine in the garage.',
     description:
-      'Unlocked by finishing the Birthday Journey. Hand-picked gold, a full touring kit and the smoothest engine in the garage. 49 years, endless roads.',
+      'Awarded for exploring every map to 100%. Hand-picked gold, a full touring kit and the strongest engine in the garage.',
     wheelbase: 1.64,
     rake: deg(26),
     frontR: 0.34,
@@ -338,6 +338,19 @@ export const BIKES: BikeSpec[] = [
     secret: true,
   },
 ];
+
+/** Garage prices (¥). Starter bikes are free; the golden bike is a reward. */
+export const BIKE_PRICE: Record<string, number> = {
+  'street-cruiser': 0,
+  'heritage-kyoto': 0,
+  'fat-disc': 6000,
+  'road-shark': 9000,
+  'highway-king': 9500,
+  breakaway: 12000,
+  'street-sport-s': 14000,
+  'night-rider-s': 16000,
+  'the-49-special': 0,
+};
 
 export const BIKE_BY_ID: Record<string, BikeSpec> = Object.fromEntries(BIKES.map((b) => [b.id, b]));
 

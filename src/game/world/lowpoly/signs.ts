@@ -41,7 +41,7 @@ export class SignAtlas {
   /**
    * One atlas per world id. Building a world frees every live atlas that does
    * not belong to it (ids sharing the prefix before '-' are kept together, so
-   * `coast` and `coast-birthday` live side by side).
+   * `coast` and `coast-harbour` live side by side).
    */
   static forWorld(id: string, size = 2048, chunk = 400) {
     const world = id.split('-')[0];

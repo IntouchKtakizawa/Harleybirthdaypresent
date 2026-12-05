@@ -1,7 +1,7 @@
-// Dad's own cozy motorcycle workshop: a stylised low-poly garage with warm
-// light, a workshop wall, a lounge with cake and presents, little Japanese
-// decorations, balloons, posters and an animated roll-up door that opens onto
-// an evening driveway.
+// The Roadbound garage: a cozy stylised low-poly motorcycle workshop with warm
+// light, a workshop wall, a small lounge, a parts corner and a back workbench
+// with an engine on a stand, little Japanese decorations, posters and an
+// animated roll-up door that opens onto an evening driveway.
 //
 // Performance: 3 real-time lights (hemisphere, warm key with shadows, one
 // warm point light). Static scenery is baked with `Batcher` into a handful of
@@ -13,9 +13,8 @@ import { FlatGround } from './Track';
 import { Kit, bake, newBatcher, seeded } from './garage/kit';
 import * as P from './garage/props';
 import { GC } from './garage/props';
-import { Balloons, Confetti, PresentLids, type BalloonDef, type PresentDef } from './garage/fx';
-import { BACK_SHELF, BALLOON_CORNER, BAY_POS, CAKE_TABLE, FLOOR, PRESENTS, RADIO, SOFA } from './garage/layout';
-import { CATCHPHRASE, SIGN_TEXT, bannerArt, chalkArt, keyBoardArt, neon49Art, norenArt, posterArt, redrawWhenFontsLoad, scrollArt, signArt, type Art } from './garage/art';
+import { BACK_BENCH, BACK_SHELF, BAY_POS, COFFEE_TABLE, ENGINE_STAND, FLOOR, LOVESEAT, OIL_CRATE, PARTS_RACK, RADIO, SOFA, SPARE_TYRES, TYRE_TABLE } from './garage/layout';
+import { SIGN_TEXT, chalkArt, keyBoardArt, norenArt, posterArt, redrawWhenFontsLoad, scrollArt, signArt, type Art } from './garage/art';
 
 export const GARAGE = {
   w: 44,
@@ -44,26 +43,6 @@ interface Pickable {
   enabled?: () => boolean;
 }
 
-const PRESENT_LABELS = [
-  'Pop! Happy birthday, Dad!',
-  'Pop! 49 years of great roads',
-  'Pop! Thanks for everything, Dad',
-  'Pop! Ride safe, ride far',
-  'Pop! More adventures ahead',
-  `Pop! ${CATCHPHRASE}`,
-  'Pop! Best dad on two wheels',
-];
-
-const PRESENT_COLORS: [string, string, string][] = [
-  ['#ff8fb1', '#ffb3c6', '#fff3dc'],
-  ['#7ec8ff', '#a9dbff', '#ffd866'],
-  ['#8ee6c4', '#b5f0da', '#ff8fb1'],
-  ['#ffd866', '#ffe594', '#e05a4f'],
-  ['#c7b3e6', '#ddd0f2', '#8ee6c4'],
-  ['#f6efe3', '#fff9ef', '#e05a4f'],
-  ['#ffb07a', '#ffc79e', '#7ec8ff'],
-];
-
 /** Textured flat panel (posters, sign, boards). Lambert + emissive map keeps it readable. */
 function panel(tex: THREE.Texture, w: number, h: number, unlit = false, glow = 1) {
   const mat = unlit
@@ -90,12 +69,6 @@ export class Garage {
   private staticObstacles: { x: number; z: number; r: number }[];
   private pickables: Pickable[] = [];
   private occluders: THREE.Object3D[] = [];
-  private confetti = new Confetti(110);
-  private balloons: Balloons;
-  private lids: PresentLids;
-  private flames: THREE.InstancedMesh;
-  private flamePos: THREE.Vector3[] = [];
-  private cakeT = -1;
   private radioGroup = new THREE.Group();
   private radioOn = false;
   private radioKick = -1;
@@ -138,7 +111,7 @@ export class Garage {
     key.shadow.bias = -0.0004;
     key.shadow.normalBias = 0.03;
     const warm = new THREE.PointLight('#ffb36b', 18, 15, 2);
-    warm.position.set(CAKE_TABLE.x, 3.4, CAKE_TABLE.z + 0.8);
+    warm.position.set(COFFEE_TABLE.x, 3.4, COFFEE_TABLE.z + 0.8);
     g.add(hemi, key, key.target, warm);
 
     // ── Shell: floor, walls, ceiling, beams (no shadow casting) ─────────────
@@ -318,19 +291,27 @@ export class Garage {
       props.box(doorW + 0.6, 0.06, 0.62, GC.mintDeep, 0, doorH + 0.08, -d / 2 + 0.5);
     }
 
-    // ── Lounge (front-right): sofa, rug, cake, presents, radio ──────────────
+    // ── Lounge (front-right): sofa, loveseat, rug, coffee table, radio ──────
     {
-      P.rug(props, CAKE_TABLE.x, CAKE_TABLE.z + 0.1, 5.6, 3.8, '#e8a07f', GC.cream, '#f6c1a8');
+      P.rug(props, COFFEE_TABLE.x, COFFEE_TABLE.z + 0.1, 5.6, 3.8, '#e8a07f', GC.cream, '#f6c1a8');
       P.sofa(props, SOFA.x, SOFA.z, 0);
-      P.coffeeTable(props, CAKE_TABLE.x, CAKE_TABLE.z);
-      this.flamePos = P.cake(props, CAKE_TABLE.x, 0.48, CAKE_TABLE.z);
-      props.box(0.22, 0.02, 0.16, GC.cream, CAKE_TABLE.x + 0.6, 0.49, CAKE_TABLE.z + 0.15, 0.3); // napkin
-      props.cyl(0.04, 0.03, 0.12, GC.sky, CAKE_TABLE.x - 0.62, 0.54, CAKE_TABLE.z + 0.2, 8); // cup
+      P.sofa(props, LOVESEAT.x, LOVESEAT.z, -Math.PI / 2, 2.1, GC.coral, 2);
+      P.coffeeTable(props, COFFEE_TABLE.x, COFFEE_TABLE.z);
+      props.at(COFFEE_TABLE.x, 0.48, COFFEE_TABLE.z, 0, () => P.tableTop(props));
+      P.tyreTable(props, TYRE_TABLE.x, TYRE_TABLE.z);
       P.sideTable(props, RADIO.x, RADIO.z);
       P.floorLamp(props, 13.4, -14.2);
       P.pottedPlant(props, 21.15, 0, -12.6, 1.2, 41);
       props.box(1.86, 2.56, 0.06, GC.trim, SOFA.x, 3.1, -d / 2 + 0.23); // movie poster frame
-      PRESENTS.forEach((p, i) => P.presentBody(props, p.x, p.z, p.s, p.h, PRESENT_COLORS[i][0], PRESENT_COLORS[i][2], p.ry));
+    }
+
+    // ── Back corners: parts rack + oil cans (left), bench + engine stand (right)
+    {
+      props.at(PARTS_RACK.x, 0, PARTS_RACK.z, Math.PI, () => P.partsRack(props, PARTS_RACK.w));
+      props.at(OIL_CRATE.x, 0, OIL_CRATE.z, 0.12, () => P.oilCrate(props));
+      props.at(BACK_BENCH.x, 0, BACK_BENCH.z, Math.PI, () => P.workbench(props, BACK_BENCH.w));
+      props.at(ENGINE_STAND.x, 0, ENGINE_STAND.z, -0.5, () => P.engineStand(props));
+      for (const [x, z] of SPARE_TYRES) P.spareTyre(props, x, z);
     }
 
     // ── Right wall: shelves, plants ─────────────────────────────────────────
@@ -456,7 +437,7 @@ export class Garage {
       g.add(keys);
     }
 
-    // ── The sign: "Dad's Garage — Established 1977" ─────────────────────────
+    // ── The sign: "Roadbound Garage — Est. 1977" ────────────────────────────
     {
       const sb = newBatcher();
       const sgA = newBatcher();
@@ -512,74 +493,8 @@ export class Garage {
         fire: () => {
           this.radioOn = true;
           this.radioKick = 0;
-          this.confetti.burst(new THREE.Vector3(RADIO.x, 1.2, RADIO.z + 0.1), 8, 0.55);
         },
       });
-    }
-
-    // ── Cake candles (flicker; blown out when clicked) ──────────────────────
-    {
-      const fg = new THREE.ConeGeometry(0.03, 0.1, 6);
-      fg.translate(0, 0.05, 0);
-      this.flames = new THREE.InstancedMesh(fg, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.35, 0.6), toneMapped: false }), this.flamePos.length);
-      this.flames.frustumCulled = false;
-      g.add(this.flames);
-      this.pickables.push({
-        id: 'cake',
-        label: 'Happy 49th birthday, Dad — make a wish!',
-        box: new THREE.Box3(new THREE.Vector3(CAKE_TABLE.x - 0.46, 0.45, CAKE_TABLE.z - 0.46), new THREE.Vector3(CAKE_TABLE.x + 0.46, 1.15, CAKE_TABLE.z + 0.46)),
-        fire: () => {
-          this.cakeT = 0;
-          this.confetti.burst(new THREE.Vector3(CAKE_TABLE.x, 1.1, CAKE_TABLE.z), 40, 1.1);
-        },
-      });
-    }
-
-    // ── Presents (lids pop + confetti) ──────────────────────────────────────
-    {
-      const defs: PresentDef[] = PRESENTS.map((p, i) => ({ ...p, body: PRESENT_COLORS[i][0], lid: PRESENT_COLORS[i][1], ribbon: PRESENT_COLORS[i][2] }));
-      this.lids = new PresentLids(defs);
-      g.add(this.lids.group);
-      defs.forEach((_, i) =>
-        this.pickables.push({
-          id: `present:${i}`,
-          label: PRESENT_LABELS[i % PRESENT_LABELS.length],
-          box: this.lids.box(i),
-          fire: () => {
-            this.lids.pop(i);
-            this.confetti.burst(this.lids.top(i), 30, 1);
-          },
-        }),
-      );
-    }
-
-    // ── Balloons: two clusters in the lounge, one in each back corner ───────
-    {
-      const cols = ['#ff8fb1', '#7ec8ff', '#ffd866', '#8ee6c4', '#c7b3e6', '#ffb07a'];
-      const defs: BalloonDef[] = [];
-      const cluster = (ax: number, ay: number, az: number, n: number, seed: number) => {
-        const r = seeded(seed);
-        const anchor = new THREE.Vector3(ax, ay, az);
-        for (let i = 0; i < n; i++) {
-          const a = (i / n) * Math.PI * 2 + r();
-          const spread = 0.35 + r() * 0.2;
-          defs.push({ anchor, top: new THREE.Vector3(ax + Math.cos(a) * spread, ay + 1.8 + r() * 0.9, az + Math.sin(a) * spread * 0.7 + 0.15), color: cols[(i + seed) % cols.length] });
-        }
-      };
-      cluster(SOFA.x - 1.72, 0.83, SOFA.z + 0.05, 4, 1);
-      cluster(SOFA.x + 1.72, 0.83, SOFA.z + 0.05, 3, 2);
-      cluster(-BALLOON_CORNER.x, 0.18, BALLOON_CORNER.z, 5, 3);
-      cluster(BALLOON_CORNER.x, 0.18, BALLOON_CORNER.z, 5, 4);
-      this.balloons = new Balloons(defs);
-      g.add(this.balloons.group);
-      // weights for the floor clusters
-      const wg = mergePainted([painted(new THREE.CylinderGeometry(0.16, 0.2, 0.18, 8), GC.butter, mtx(0, 0.09, 0)), painted(new THREE.IcosahedronGeometry(0.06, 0), GC.coral, mtx(0, 0.2, 0))]);
-      for (const s of [-1, 1]) {
-        const wm = new THREE.Mesh(wg, VC_MAT);
-        wm.position.set(s * BALLOON_CORNER.x, 0, BALLOON_CORNER.z);
-        wm.castShadow = true;
-        g.add(wm);
-      }
     }
 
     // ── Maneki-neko waving paw (on the Japanese corner cabinet) ─────────────
@@ -704,36 +619,7 @@ export class Garage {
       for (const s of [-1, 1]) for (let i = 0; i < 3; i++) run(new THREE.Vector3(s * (w / 2 - 0.35), y, -14 + i * 9.33), new THREE.Vector3(s * (w / 2 - 0.35), y, -14 + (i + 1) * 9.33), 0.5);
     });
 
-    // banner over the door (inside) + bunting along the front wall
-    make(
-      'banner',
-      (k) => {
-        const cols = ['#ff8fb1', '#7ec8ff', '#ffd866', '#8ee6c4', '#c7b3e6'];
-        let n = 0;
-        for (let i = 0; i < 4; i++) {
-          const x0 = -20.5 + i * 10.25;
-          const steps = 16;
-          let prev: THREE.Vector3 | null = null;
-          for (let j = 0; j <= steps; j++) {
-            const u = j / steps;
-            const p = new THREE.Vector3(x0 + u * 10.25, 8.4 - Math.sin(Math.PI * u) * 0.7, -d / 2 + 0.32);
-            if (prev) k.rod(prev, p, 0.008, GC.ink);
-            if (j > 0 && j < steps) k.geom(new THREE.CircleGeometry(0.2, 3), cols[n++ % cols.length], mtx(p.x, p.y - 0.17, p.z, 0, 1.35, 1, 1, 0, -Math.PI / 2));
-            prev = p;
-          }
-        }
-        k.box(6.0, 0.08, 0.08, GC.trim, 0, 7.95, -d / 2 + 0.26);
-      },
-      (grp) => {
-        const a = bannerArt();
-        this.arts.push(a);
-        const b = panel(a.tex, 5.6, 1.4);
-        b.position.set(0, 7.3, -d / 2 + 0.24);
-        grp.add(b);
-      },
-    );
-
-    // big red celebration lanterns flanking the door
+    // big red paper lanterns flanking the door
     make('lantern', (k) => {
       for (const s of [-1, 1]) {
         const x = s * 6.7;
@@ -741,22 +627,6 @@ export class Garage {
         P.chochin(k, x, 4.55, -d / 2 + 0.85, 0.4, '#ff7a63', '#ffd7a0', 5.4);
       }
     });
-
-    // neon "49" on the right wall
-    make(
-      'neon49',
-      (k) => {
-        k.rbox(2.7, 2.7, 0.1, 0.06, GC.ink, w / 2 - 0.25, 4.4, 2.3, Math.PI / 2);
-      },
-      (grp) => {
-        const a = neon49Art();
-        this.arts.push(a);
-        const p = panel(a.tex, 2.5, 2.5, true, 1.35);
-        p.position.set(w / 2 - 0.31, 4.4, 2.3);
-        p.rotation.y = -Math.PI / 2;
-        grp.add(p);
-      },
-    );
 
     // 京都 scroll + mini pagoda in the Japanese corner
     make(
@@ -784,7 +654,7 @@ export class Garage {
 
   setDecorations(unlocked: Set<string>) {
     for (const [k, o] of Object.entries(this.decorations)) {
-      o.visible = k === 'lights' || k === 'banner' || unlocked.has(k);
+      o.visible = k === 'lights' || unlocked.has(k);
     }
   }
 
@@ -810,12 +680,6 @@ export class Garage {
         best = p;
       }
     }
-    const bh = this.balloons.hit(ray);
-    if (bh.i >= 0 && bh.d < bestD) {
-      bestD = bh.d;
-      const i = bh.i;
-      best = { id: 'balloon', label: 'Boing! A birthday balloon', fire: () => this.balloons.poke(i) };
-    }
     if (!best) return null;
     // occlusion by walls / furniture
     const hits = raycaster.intersectObjects(this.occluders, false);
@@ -827,7 +691,6 @@ export class Garage {
   private pokeSign() {
     this.signVel += 0.9;
     this.signFlash = 2.2;
-    this.confetti.burst(new THREE.Vector3(0, 6.2, GARAGE.d / 2 - 1.0), 26, 0.8);
   }
 
   update(dt: number) {
@@ -841,28 +704,6 @@ export class Garage {
     const o = this.doorOpen;
     this.door.scale.y = Math.max(0.02, 1 - o);
     this.door.position.y = GARAGE.doorH - (GARAGE.doorH * (1 - o)) / 2;
-
-    this.balloons.update(dt, t);
-    this.confetti.update(dt, t);
-    this.lids.update(dt);
-
-    // candle flames
-    if (this.cakeT >= 0) {
-      this.cakeT += dt;
-      if (this.cakeT > 3.4) this.cakeT = -1;
-    }
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    let lit = 1;
-    if (this.cakeT >= 0) lit = this.cakeT < 0.18 ? 1 - this.cakeT / 0.18 : this.cakeT < 2.6 ? 0 : Math.min(1, (this.cakeT - 2.6) / 0.6);
-    this.flamePos.forEach((p, i) => {
-      const f = 1 + 0.18 * Math.sin(t * 17 + i * 2.1) + 0.08 * Math.sin(t * 31 + i);
-      q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.08 * Math.sin(t * 5 + i));
-      m.compose(p, q, s.set(lit * (1 - 0.1 * (f - 1)), lit * f, lit * (1 - 0.1 * (f - 1))));
-      this.flames.setMatrixAt(i, m);
-    });
-    this.flames.instanceMatrix.needsUpdate = true;
 
     // radio: bounce when clicked, gentle thump once it's playing
     let rs = 1;

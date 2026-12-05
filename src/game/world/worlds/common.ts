@@ -1,58 +1,12 @@
+// Shared map-building helpers: road dressing, frames along the road, seeded
+// randomness and quality scaling.
 import * as THREE from 'three';
 import type { Track } from '../Track';
-import type { TimeOfDay, Weather, Environment } from '../Environment';
 import type { Quality } from '../../save';
 import { roadTexture } from '../textures';
-import { token49, checkpointArch, ranges, sweepPieces } from '../props';
+import { ranges, sweepPieces } from '../props';
 import { ChunkBatch } from '../lowpoly/batch';
 import { VC_MAT_DS } from '../../style/lowpoly';
-
-export interface Checkpoint {
-  frac: number;
-  id: string;
-  en: string;
-  ja: string;
-  voice?: string;
-}
-
-export interface WorldDef {
-  id: string;
-  name: string;
-  nameJa: string;
-  blurb: string;
-  music: string;
-  defaultTime: TimeOfDay;
-  defaultWeather: Weather;
-  build(q: Quality): BuiltWorld;
-}
-
-export interface Obstacle {
-  pos: THREE.Vector3;
-  radius: number;
-  heading: number;
-  speed: number;
-}
-
-export interface BuiltWorld {
-  id: string;
-  group: THREE.Group;
-  track: Track;
-  spawnFrac: number;
-  checkpoints: Checkpoint[]; // story route
-  scenic: Checkpoint[]; // free-roam viewpoints
-  collectibles: THREE.Vector3[];
-  destinationFrac?: number;
-  lampHeads: THREE.Vector3[];
-  /** Materials that glow more at night. For materials with `emissiveIntensity`
-   *  the game sets that; otherwise it scales `material.color` (e.g. GLOW_MAT). */
-  nightGlow: { mat: THREE.Material; day: number; night: number }[];
-  roadMat: THREE.MeshStandardMaterial;
-  fogScale: number;
-  obstacles?: () => Obstacle[];
-  update(dt: number, t: number, bike: THREE.Vector3): void;
-  onEnv?(env: Environment): void;
-  decorations?: THREE.Group; // shown in the finale only
-}
 
 export const qualityScale = (q: Quality) => (q === 'high' ? 1 : q === 'medium' ? 0.6 : 0.3);
 /** Mirrors Game.ts QUALITY[q].draw (camera.far = draw × 1.2): keep sky dressing inside it. */
@@ -121,28 +75,3 @@ export function frameOn(track: Track, frac: number, lateral: number) {
   const face = head + (lateral > 0 ? Math.PI / 2 : -Math.PI / 2);
   return { f, x, y: f.p.y, z, head, face };
 }
-
-/** Place golden tokens spread around the loop. */
-export function placeTokens(track: Track, n: number, seed: number) {
-  const rnd = seeded(seed);
-  const out: THREE.Vector3[] = [];
-  for (let k = 0; k < n; k++) {
-    const frac = (k + 0.35 + rnd() * 0.3) / n;
-    const f = track.frameAt(frac);
-    const lat = (rnd() - 0.5) * track.halfWidth * 1.1;
-    out.push(new THREE.Vector3(f.p.x + f.r.x * lat, f.p.y + 1.4, f.p.z + f.r.z * lat));
-  }
-  return out;
-}
-
-export function tokenMeshes(group: THREE.Group, positions: THREE.Vector3[]) {
-  const meshes = positions.map((p) => {
-    const t = token49();
-    t.position.copy(p);
-    group.add(t);
-    return t;
-  });
-  return meshes;
-}
-
-export { checkpointArch };
